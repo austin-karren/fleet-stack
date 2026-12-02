@@ -138,7 +138,9 @@ hc send "$d" "$(cat "$FLEET_DIR/dispatchers/$d/START.md")"
 ```
 `START.md` says: "Read `$FLEET_DIR/dispatchers/<d>/BRIEF.md` and run `/skill:<dispatcher-skill>`."
 Readiness is `pi-ready.sh`: it polls `hc get <name> --json | jq -r .status.state` until `idle`
-(cap 60 s). `hc wait` is not a readiness check for pi: it can return at once (`reason: message`,
+(cap 60 s). That state is reported by herdr's own pi integration (`herdr-agent-state.ts` in
+`~/.pi/agent/extensions/`, installed and updated by herdr); with it missing, every lane reads as
+unknown and `pi-ready.sh` times out. `hc wait` is not a readiness check for pi: it can return at once (`reason: message`,
 status null) or time out, and a prompt sent before pi reports idle is lost.
 Label = dispatcher name (it outlives one issue). Bootstrap check first: every skill the brief
 names exists on the worktree's ref, else inline the instructions.

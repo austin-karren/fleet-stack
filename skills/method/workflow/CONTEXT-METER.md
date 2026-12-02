@@ -22,6 +22,8 @@ tool output that never re-enters context.
 ## Plan usage (Claude subscription limit)
 
 The sweep reads this on every pass. pi's `/session` and footer show tokens and context only, never the plan limit.
+The reading exists only when the Claude provider is `pi-claude-code` (its replies carry the diagnostic below);
+with another provider `plan-usage.sh` exits 1, the sweep records "plan: unknown" once, and skips the RED check.
 
 - Run `~/.agents/skills/workflow/bin/plan-usage.sh`. It prints one line, such as
   `5h 13% (resets Tue 21:20) | 7d 52% (resets Wed 15:00) | allowed | 0m ago`, and exits 2 on RED.

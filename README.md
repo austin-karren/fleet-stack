@@ -81,7 +81,8 @@ skills name the ones in the second column; the third says what has to be true of
 | Role | Shipped with | A substitute must |
 | --- | --- | --- |
 | **Harness**: the agent each lane runs | [pi](https://github.com/earendil-works/pi) (Claude Code untested) | read skills from a folder, take a prompt from a terminal, and expose its context usage |
-| **Multiplexer**: a terminal per lane that a script can start, name, send to and read | [herdr](https://github.com/herdrdev/herdr) with `hc` | name terminals, group them (spaces, tabs), and `send`/`read` by name; tmux or zellij with a small driver script does this |
+| **Multiplexer**: a terminal per lane that a script can start, name, send to and read | [herdr](https://github.com/herdrdev/herdr) with `hc` | name terminals, group them (spaces, tabs), `send`/`read` by name, and report each agent's state (working, idle, blocked): `pi-ready.sh` and `beat.sh` read it. herdr does this through the `herdr-agent-state.ts` extension it installs into pi; tmux or zellij needs a driver script that reports state the same way |
+| **Plan meter**: how much of a subscription window is left | [pi-claude-code](https://github.com/earendil-works/pi-claude-code), whose replies carry a `claude-code.rate-limit` diagnostic | any reading `plan-usage.sh` can turn into two windows and a status; without one, the sweep skips the RED check and the fleet runs blind to the plan |
 | **Worktrees**: one checkout per dispatcher | [worktrunk](https://github.com/max-sixty/worktrunk) (`wt`) | plain `git worktree` does the same; `wt` adds `--format json` for the new path |
 | **Forge**: PRs, merges, checks, issues | [gh](https://github.com/cli/cli) | `glab` or an API client with the same verbs |
 | **Task source**: where tasks and milestones live | GitHub issues, Linear (via its MCP server), or markdown files | any tracker with projects, milestones and tasks (`workflow` § 1c) |
@@ -95,6 +96,11 @@ need the multiplexer and the fleet scripts (`workflow/bin/*`); `tailscale-serve`
 `visual-walkthrough` and `fleet-prototype` need the remote link; `visual-screenshots` and
 `ui-pr-screenshots` need the forge; everything under `skills/engineering/` needs only a
 harness and git.
+
+The author's own pi setup (the model router, packages, MCP servers, theme) is published as
+[pi-config](https://github.com/austin-karren/pi-config), marked experimental. Read it for the
+full context of the harness behind this method; nothing in it is required beyond the two rows
+above, and its router is a personal preference recorded in a core pack, not part of fleet-stack.
 
 ## Install
 
