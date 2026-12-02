@@ -1,0 +1,77 @@
+{
+  "name": "fleet-stack",
+  "version": "0.3.0",
+  "private": false,
+  "description": "A method for running fleets of coding agents: fleet, workflow, review, TDD, prototyping and engineering skills, with a pi extension. Repo-specific procedure lives in packs.",
+  "keywords": [
+    "pi-package",
+    "agent-skills",
+    "fleet"
+  ],
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./pi-extensions/fleet.ts"
+    ],
+    "skills": [
+      "./skills/method/artifact-sync",
+      "./skills/method/code-comments",
+      "./skills/method/code-review",
+      "./skills/method/domain-modeling",
+      "./skills/method/done",
+      "./skills/method/evidence-checks",
+      "./skills/method/fleet-prototype",
+      "./skills/method/fleet-review",
+      "./skills/method/fleet",
+      "./skills/method/handoff",
+      "./skills/method/herdr",
+      "./skills/method/implement",
+      "./skills/method/no-claudish",
+      "./skills/method/prototype",
+      "./skills/method/research",
+      "./skills/method/review",
+      "./skills/method/tailscale-serve",
+      "./skills/method/tdd",
+      "./skills/method/teach",
+      "./skills/method/teammate-writing",
+      "./skills/method/ui-pr-screenshots",
+      "./skills/method/visual-screenshots",
+      "./skills/method/visual-walkthrough",
+      "./skills/method/wait-what",
+      "./skills/method/workflow",
+      "./skills/method/writing-for-agents",
+      "./skills/engineering/ask-user",
+      "./skills/engineering/codebase-design",
+      "./skills/engineering/coderabbit-triage",
+      "./skills/engineering/diagnosing-bugs",
+      "./skills/engineering/git-guardrails-claude-code",
+      "./skills/engineering/grill-me",
+      "./skills/engineering/grill-with-docs",
+      "./skills/engineering/grilling",
+      "./skills/engineering/improve-codebase-architecture",
+      "./skills/engineering/loop-me",
+      "./skills/engineering/migrate-to-shoehorn",
+      "./skills/engineering/pr",
+      "./skills/engineering/resolving-merge-conflicts",
+      "./skills/engineering/retro",
+      "./skills/engineering/scaffold-exercises",
+      "./skills/engineering/setup-matt-pocock-skills",
+      "./skills/engineering/setup-pre-commit",
+      "./skills/engineering/setup-ts-deep-modules",
+      "./skills/engineering/sync-mattpocock-skills",
+      "./skills/engineering/to-questionnaire",
+      "./skills/engineering/to-spec",
+      "./skills/engineering/to-tickets",
+      "./skills/engineering/triage",
+      "./skills/engineering/wayfinder",
+      "./skills/engineering/wizard"
+    ]
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/austin-karren/fleet-stack"
+  }
+}

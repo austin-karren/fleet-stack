@@ -1,0 +1,25 @@
+# <name>-pack — core pack
+
+Private. Your layer on [fleet-stack](https://github.com/austin-karren/fleet-stack): the rules,
+skills and tools that are true of you and this machine, whatever repo a fleet runs on.
+Registered as `[core]` in `~/.agents/projects.toml`; `~/fleet-stack/install.sh` links it in.
+
+A fleet reads this README once per start as your standing preferences. Keep the next section
+short and true.
+
+## Preferences
+
+- Model for lanes: `router/auto` (say otherwise per fleet).
+- Reviews: every PR gets a `review` before it merges.
+- Reports: digest first, detail below.
+
+## Layout
+
+```
+AGENTS.md              rules for every agent on this machine  -> ~/.agents/AGENTS.md, ~/.claude/CLAUDE.md
+bin/                   your tools                              -> ~/.agents/bin/<file>
+skills/<name>/         your skills, any layout under skills/  -> ~/.agents/skills/<name>
+skills/overlays/<name>/  your replacement for a fleet-stack skill of that name (see overlays/README.md)
+```
+
+A skill that is true of one repo does not belong here: it goes in that repo's pack.

@@ -1,0 +1,325 @@
+#!/usr/bin/env bash
+# Sync Matt Pocock's skills (https://github.com/mattpocock/skills) without losing local edits.
+#
+#   mattpocock-skills status
+#   mattpocock-skills sync [--diff [skill]] [--apply] [--add NAME]... [--bucket NAME] [--drop NAME]... [--resolved NAME]...
+#   mattpocock-skills install <repo> <skill>... [--branch NAME]
+#
+# Layout:
+#   ~/.agents/vendor/mattpocock/skills   pristine upstream clone, HEAD detached at the pin
+#   ~/fleet-stack/vendor/mattpocock/PIN the pinned upstream commit (tracked; ~/.agents/vendor/mattpocock/PIN links to it)
+#   ~/fleet-stack/skills/<bucket>/<name> the user's working copy (pin + his edits); local_dir finds it
+#   <core pack>/skills/overlays/<name>   overlay: the user's replacement files beside an
+#                                        UPSTREAM.md that links into the working copy
+#   ~/.agents/skills/<name>              link to the working copy or to its overlay
+#   ~/.claude/skills/<name>              link to ~/.agents/skills/<name>
+#
+# Local edits are never stored separately: they are the diff between the working copy and the
+# pin. A conflict is any file that upstream changed since the pin AND that the working copy or
+# an overlay also differs on. Conflicts are listed, never merged. Dry-run unless --apply.
+set -euo pipefail
+
+VENDOR="${MP_VENDOR:-$HOME/.agents/vendor/mattpocock}"
+UP="$VENDOR/skills"
+LOCAL="${MP_LOCAL:-$HOME/fleet-stack/skills}"
+AGENTS="${MP_AGENTS:-$HOME/.agents/skills}"
+CLAUDE="${MP_CLAUDE:-$HOME/.claude/skills}"
+REMOTE_URL="https://github.com/mattpocock/skills.git"
+
+die() { echo "mattpocock-skills: $*" >&2; exit 1; }
+PIN="${MP_PIN:-$HOME/fleet-stack/vendor/mattpocock/PIN}"
+pin() { head -n1 "$PIN"; }
+short() { git -C "$UP" rev-parse --short "$1"; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# Upstream skills renamed locally: upstream name -> local name. Every name match below keys
+# off the local name, so an upstream rename is treated as the same skill as its local copy.
+rename_local() {
+  case "$1" in
+    ask-matt) echo ask-user ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# skills_at REF -> "name<TAB>skills/<bucket>/<path-name>" per skill dir at REF, where name is the
+# local name (rename_local applied) and the path keeps the real upstream directory.
+skills_at() {
+  local ref="$1" bucket name
+  for bucket in $(git -C "$UP" ls-tree -d --name-only "$ref:skills"); do
+    while read -r name; do
+      printf '%s\tskills/%s/%s\n' "$(rename_local "$name")" "$bucket" "$name"
+    done < <(git -C "$UP" ls-tree -d --name-only "$ref:skills/$bucket")
+  done | sort
+}
+
+# export_tree REF DIR -> DIR/skills/... as at REF
+export_tree() {
+  mkdir -p "$2"
+  git -C "$UP" archive "$1" skills | tar -x -C "$2"
+}
+
+lookup() { awk -F'\t' -v n="$2" '$1==n{print $2}' "$1"; }
+
+# local_dir NAME -> the working copy's directory, whatever bucket holds it (never the overlay).
+local_dir() {
+  local d
+  for d in "$LOCAL"/*/"$1"; do
+    [ -d "$d" ] || continue
+    case "$d" in */overlays/*) continue ;; esac
+    echo "$d"; return 0
+  done
+  return 1
+}
+
+is_overlay() { [ -d "$AGENTS/$1" ] && [ -e "$AGENTS/$1/UPSTREAM.md" ]; }
+
+# local_diff_files NAME PINPATH -> relative paths where the working copy differs from the pin
+local_diff_files() {
+  local name="$1" p="$2"
+  local ld; ld=$(local_dir "$name") || return 0
+  diff -rq "$TMP/pin/$p" "$ld" 2>/dev/null \
+    | sed -E "s#^Files $TMP/pin/$p/(.*) and .* differ\$#\1#; s#^Only in $TMP/pin/$p(/(.*))?: (.*)\$#\2/\3#; s#^Only in $ld(/(.*))?: (.*)\$#\2/\3#; s#^/##" \
+    | sort -u || true
+}
+
+# overlay_files NAME -> upstream files an overlay replaces (real files in the overlay dir)
+overlay_files() {
+  is_overlay "$1" || return 0
+  find "$AGENTS/$1/" -maxdepth 1 -type f -printf '%f\n' | grep -vx 'UPSTREAM.md' | sort
+}
+
+ensure_clone() {
+  [ -d "$UP/.git" ] || die "no upstream clone at $UP (git clone $REMOTE_URL $UP)"
+  [ -s "$PIN" ] || die "no pin at $PIN"
+}
+
+cmd_status() {
+  ensure_clone
+  local p; p="$(pin)"
+  echo "pin:      $(short "$p") $(git -C "$UP" log -1 --format='%cs %s' "$p")"
+  if git -C "$UP" rev-parse -q --verify origin/HEAD >/dev/null; then
+    echo "upstream: $(short origin/HEAD) $(git -C "$UP" log -1 --format='%cs %s' origin/HEAD) (as of last fetch)"
+    echo "behind:   $(git -C "$UP" rev-list --count "$p..origin/HEAD") commits"
+  fi
+  echo "checkout: $(short HEAD) $( [ "$(git -C "$UP" rev-parse HEAD)" = "$(git -C "$UP" rev-parse "$p")" ] && echo '(at pin)' || echo '(NOT at pin)')"
+  local n=0 e=0
+  skills_at "$p" > "$TMP/pin.list"
+  export_tree "$p" "$TMP/pin"
+  while IFS=$'\t' read -r name path; do
+    local_dir "$name" >/dev/null || continue
+    n=$((n+1))
+    local f; f="$(local_diff_files "$name" "$path")"
+    local o; o="$(overlay_files "$name")"
+    if [ -n "$f$o" ]; then
+      e=$((e+1))
+      echo "  edited: $name  ${f:+local[$(echo $f)]} ${o:+overlay[$(echo $o)]}"
+    fi
+  done < "$TMP/pin.list"
+  echo "installed: $n skills, $e with local edits or overlays"
+}
+
+cmd_sync() {
+  ensure_clone
+  local apply=0 show_diff=0 diff_only="" adds=() drops=() resolved=() bucket=engineering
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --apply) apply=1 ;;
+      --diff) show_diff=1; if [ $# -gt 1 ] && [[ "$2" != --* ]]; then diff_only="$2"; shift; fi ;;
+      --add) adds+=("$2"); shift ;;
+      --drop) drops+=("$2"); shift ;;
+      --resolved) resolved+=("$2"); shift ;;
+      --bucket) bucket="$2"; shift ;;
+      *) die "unknown sync flag: $1" ;;
+    esac
+    shift
+  done
+
+  git -C "$UP" fetch --quiet origin
+  local p head
+  p="$(git -C "$UP" rev-parse "$(pin)")"
+  head="$(git -C "$UP" rev-parse origin/HEAD)"
+  echo "# Matt Pocock skills: pin $(short "$p") -> upstream $(short "$head") ($(git -C "$UP" rev-list --count "$p..$head") commits)"
+  echo "# mode: $([ $apply = 1 ] && echo APPLY || echo dry-run)"
+
+  skills_at "$p" > "$TMP/pin.list"
+  skills_at "$head" > "$TMP/head.list"
+  export_tree "$p" "$TMP/pin"
+  export_tree "$head" "$TMP/head"
+
+  local added=() removed=() deprecated=() changed=() unchanged=0 conflicts=() clean=() patched=()
+  while read -r name; do
+    local pp hp
+    pp="$(lookup "$TMP/pin.list" "$name")"; hp="$(lookup "$TMP/head.list" "$name")"
+    if [ -z "$pp" ]; then added+=("$name"); continue; fi
+    if [ -z "$hp" ]; then removed+=("$name"); continue; fi
+    [[ "$hp" == skills/deprecated/* && "$pp" != skills/deprecated/* ]] && deprecated+=("$name")
+    # upstream-changed files, relative to the skill dir (a bucket move compares contents)
+    local up_files
+    up_files="$(diff -rq "$TMP/pin/$pp" "$TMP/head/$hp" 2>/dev/null \
+      | sed -E "s#^Files $TMP/pin/$pp/(.*) and .* differ\$#\1#; s#^Only in $TMP/pin/$pp(/(.*))?: (.*)\$#\2/\3#; s#^Only in $TMP/head/$hp(/(.*))?: (.*)\$#\2/\3#; s#^/##" | sort -u || true)"
+    if [ -z "$up_files" ]; then unchanged=$((unchanged+1)); continue; fi
+    changed+=("$name")
+    local_dir "$name" >/dev/null || continue
+    local mine overlap
+    mine="$( { local_diff_files "$name" "$pp"; overlay_files "$name"; } | sort -u)"
+    overlap="$(comm -12 <(echo "$up_files") <(echo "$mine") | grep -v '^$' || true)"
+    if [ -n "$overlap" ]; then
+      if printf '%s\n' "${resolved[@]}" | grep -qx "$name"; then
+        # Hand-merged working copy: leave it. Overlay-only conflict: overlay reviewed, so update.
+        [ -z "$(local_diff_files "$name" "$pp")" ] && clean+=("$name")
+        continue
+      fi
+      conflicts+=("$name: $(echo $overlap)$(is_overlay "$name" && echo ' (overlay)' || true)")
+    elif [ -n "$mine" ]; then
+      patched+=("$name")
+    else
+      clean+=("$name")
+    fi
+  done < <(cut -f1 "$TMP/pin.list" "$TMP/head.list" | sort -u)
+
+  list() { local t="$1"; shift; echo; echo "## $t ($#)"; [ $# -gt 0 ] && printf -- '- %s\n' "$@" || echo "- none"; }
+  list "Added upstream (install with --add NAME)" "${added[@]}"
+  local rm_annot=()
+  for n in "${removed[@]}"; do rm_annot+=("$n$(local_dir "$n" >/dev/null && echo ' (installed locally; delete with --drop NAME)' || true)"); done
+  list "Removed upstream" "${rm_annot[@]}"
+  list "Moved to deprecated/ upstream" "${deprecated[@]}"
+  list "Changed upstream" "${changed[@]}"
+  echo "(unchanged: $unchanged)"
+  list "Will update: no local edits" "${clean[@]}"
+  list "Will update and re-apply local edits (no file overlap)" "${patched[@]}"
+  list "CONFLICTS: upstream changed a file you also changed (skipped; hand-merge, then --resolved NAME)" "${conflicts[@]}"
+
+  echo; echo "## CHANGELOG since pin"
+  git -C "$UP" diff "$p" "$head" -- CHANGELOG.md | sed -n 's/^+\([^+]\)/\1/p; s/^+$//p'
+
+  echo; echo "## Diff stat"
+  git -C "$UP" diff --stat=120 "$p" "$head" -- skills
+  if [ $show_diff = 1 ]; then
+    echo; echo "## Diff"
+    if [ -n "$diff_only" ]; then
+      git -C "$UP" diff "$p" "$head" -- "$(lookup "$TMP/pin.list" "$diff_only")" "$(lookup "$TMP/head.list" "$diff_only")"
+    else
+      git -C "$UP" diff "$p" "$head" -- skills
+    fi
+  fi
+
+  [ $apply = 1 ] || { echo; echo "Dry run. Nothing changed."; return 0; }
+
+  if [ ${#conflicts[@]} -gt 0 ]; then
+    echo; die "refusing to apply: ${#conflicts[@]} unresolved conflict(s). Hand-merge each into $LOCAL/<bucket>/<name>, then pass --resolved <name>."
+  fi
+
+  echo; echo "## Applying"
+  local n hp
+  for n in "${clean[@]}"; do
+    hp="$(lookup "$TMP/head.list" "$n")"
+    rsync -a --delete "$TMP/head/$hp/" "$(local_dir "$n")/"
+    echo "updated  $n"
+  done
+  for n in "${patched[@]}"; do
+    local pp; pp="$(lookup "$TMP/pin.list" "$n")"; hp="$(lookup "$TMP/head.list" "$n")"
+    local ld; ld=$(local_dir "$n")
+    (cd "$TMP/pin/$pp" && diff -ruN . "$ld" > "$TMP/$n.patch") || true
+    mkdir -p "$TMP/stage/$n"
+    rsync -a "$TMP/head/$hp/" "$TMP/stage/$n/"
+    if (cd "$TMP/stage/$n" && patch -p0 --forward --silent < "$TMP/$n.patch" >/dev/null); then
+      rsync -a --delete "$TMP/stage/$n/" "$ld/"
+      echo "updated  $n (local edits re-applied)"
+    else
+      die "re-applying local edits to $n failed; $ld is unchanged"
+    fi
+  done
+  for n in "${adds[@]}"; do
+    hp="$(lookup "$TMP/head.list" "$n")"; [ -n "$hp" ] || die "--add $n: no such upstream skill"
+    local_dir "$n" >/dev/null || [ -L "$AGENTS/$n" ] || [ -e "$AGENTS/$n" ] && { echo "skip add $n: already present"; continue; }
+    [ -d "$LOCAL/$bucket" ] || die "--add $n: no bucket $LOCAL/$bucket (pass --bucket <name>)"
+    rsync -a "$TMP/head/$hp/" "$LOCAL/$bucket/$n/"
+    echo "added    $n (link it: ~/fleet-stack/install.sh --yes)"
+  done
+  for n in "${drops[@]}"; do
+    [ -n "$(lookup "$TMP/head.list" "$n")" ] && [[ "$(lookup "$TMP/head.list" "$n")" != skills/deprecated/* ]] \
+      && die "--drop $n: still live upstream"
+    [ -L "$CLAUDE/$n" ] && rm "$CLAUDE/$n"
+    [ -L "$AGENTS/$n" ] && rm "$AGENTS/$n"
+    local_dir "$n" >/dev/null && rm -r "$(local_dir "$n")"
+    echo "dropped  $n"
+  done
+
+  git -C "$UP" -c advice.detachedHead=false checkout --quiet "$head"
+  printf '%s\n' "$head" > "$PIN"
+  echo "pin -> $(short "$head")"
+  echo "Review and commit the result in ~/fleet-stack, then run ~/fleet-stack/install.sh --yes to link new skills."
+}
+
+cmd_install() {
+  ensure_clone
+  local repo="" branch="" skills=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --branch) branch="$2"; shift ;;
+      *) if [ -z "$repo" ]; then repo="$1"; else skills+=("$1"); fi ;;
+    esac
+    shift
+  done
+  [ -n "$repo" ] && [ ${#skills[@]} -gt 0 ] || die "usage: install <repo> <skill>... [--branch NAME]"
+  repo="$(cd "$repo" && git rev-parse --show-toplevel)"
+  local p; p="$(pin)"
+  skills_at "$p" > "$TMP/pin.list"
+  export_tree "$p" "$TMP/pin"
+
+  # A repo with a remote is a team repo: changes go only onto a local branch, never pushed.
+  if [ -n "$(git -C "$repo" remote)" ]; then
+    [ -z "$(git -C "$repo" status --porcelain)" ] || die "$repo has uncommitted changes"
+    branch="${branch:-mattpocock-skills/$(short "$p")}"
+    echo "team repo: preparing local branch $branch (never pushed)"
+  fi
+
+  local plan=() n sp target
+  for n in "${skills[@]}"; do
+    sp="$(lookup "$TMP/pin.list" "$n")"; [ -n "$sp" ] || die "$n: not an upstream skill at pin $(short "$p")"
+    target="$repo/.agents/skills/$n"
+    if [ ! -e "$target" ]; then plan+=("install $n")
+    elif diff -rq "$TMP/pin/$sp" "$target" >/dev/null; then plan+=("current $n")
+    else
+      # The repo copy differs from the pin: show it, never overwrite (it may carry team edits).
+      plan+=("DIFFERS $n (repo copy differs from pin; left alone)")
+      diff -ruN "$TMP/pin/$sp" "$target" | sed 's/^/    /' | head -40
+    fi
+  done
+  printf '%s\n' "${plan[@]}"
+  [ "${APPLY:-0}" = 1 ] || { echo "Dry run. Re-run with APPLY=1 to write."; return 0; }
+
+  if [ -n "$branch" ]; then
+    if git -C "$repo" rev-parse -q --verify "refs/heads/$branch" >/dev/null; then
+      git -C "$repo" switch --quiet "$branch"
+    else
+      git -C "$repo" switch --quiet -c "$branch"
+    fi
+  fi
+  mkdir -p "$repo/.agents/skills" "$repo/.claude/skills"
+  for n in "${skills[@]}"; do
+    target="$repo/.agents/skills/$n"
+    [ -e "$target" ] && continue
+    rsync -a "$TMP/pin/$(lookup "$TMP/pin.list" "$n")/" "$target/"
+    [ -e "$repo/.claude/skills/$n" ] || ln -s "../../.agents/skills/$n" "$repo/.claude/skills/$n"
+    echo "installed $n"
+  done
+  if [ -n "$branch" ]; then
+    git -C "$repo" add .agents/skills .claude/skills
+    if git -C "$repo" diff --cached --quiet; then
+      echo "nothing to commit on $branch."
+    else
+      git -C "$repo" commit --quiet -m "Install Matt Pocock skills from mattpocock/skills@$(short "$p")"
+      echo "committed on local branch $branch. Not pushed."
+    fi
+  fi
+}
+
+case "${1:-}" in
+  status) shift; cmd_status "$@" ;;
+  sync) shift; cmd_sync "$@" ;;
+  install) shift; cmd_install "$@" ;;
+  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

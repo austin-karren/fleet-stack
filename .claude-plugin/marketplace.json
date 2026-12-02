@@ -1,0 +1,15 @@
+{
+  "name": "austin-karren",
+  "owner": {
+    "name": "Austin Karren"
+  },
+  "plugins": [
+    {
+      "name": "fleet-stack",
+      "source": "./",
+      "description": "A method for running fleets of coding agents: fleet, workflow, review, TDD, prototyping and engineering skills.",
+      "category": "engineering"
+    }
+  ],
+  "description": "fleet-stack: a method for running fleets of coding agents. Repo-specific procedure lives in private packs."
+}

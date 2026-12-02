@@ -1,0 +1,12 @@
+# Third-party notices
+
+fleet-stack is MIT (see `LICENSE`). It carries these works under their own licenses:
+
+- **Matt Pocock's skills**, https://github.com/mattpocock/skills, MIT. Thirty skills under
+  `skills/engineering/` and `skills/method/` are copies at the commit in
+  `vendor/mattpocock/PIN`, with local edits. `bin/mattpocock-skills status` lists which are
+  edited; `/skill:sync-mattpocock-skills` updates them.
+- **herdr skill**, https://github.com/herdrdev/herdr, Apache-2.0. `skills/method/herdr/`
+  (see its `UPSTREAM.md`).
+- **artifact-guard**, MIT, Kevin Sleegers. `skills/method/artifact-sync/guard/` (license in
+  that directory).
