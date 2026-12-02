@@ -18,7 +18,7 @@ scripts/check-plugin.py   the gate: manifests, frontmatter, leaks
 examples/core-pack/   a core pack to copy
 ```
 
-Thirty of the skills are Matt Pocock's ([mattpocock/skills](https://github.com/mattpocock/skills),
+Thirty-one of the skills are Matt Pocock's ([mattpocock/skills](https://github.com/mattpocock/skills),
 MIT), pinned in `vendor/mattpocock/PIN` and updated with `/skill:sync-mattpocock-skills`. The rest
 are the fleet method. Third-party notices: [THIRD-PARTY.md](THIRD-PARTY.md).
 

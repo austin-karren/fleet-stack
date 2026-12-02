@@ -8,7 +8,8 @@
 # Layout:
 #   ~/.agents/vendor/mattpocock/skills   pristine upstream clone, HEAD detached at the pin
 #   ~/fleet-stack/vendor/mattpocock/PIN the pinned upstream commit (tracked; ~/.agents/vendor/mattpocock/PIN links to it)
-#   ~/fleet-stack/skills/<bucket>/<name> the user's working copy (pin + his edits); local_dir finds it
+#   ~/fleet-stack/skills/<bucket>/<name> the user's working copy (pin + his edits); local_dir finds it,
+#                                        or in the core pack's skills/ when the user keeps a skill personal
 #   <core pack>/skills/overlays/<name>   overlay: the user's replacement files beside an
 #                                        UPSTREAM.md that links into the working copy
 #   ~/.agents/skills/<name>              link to the working copy or to its overlay
@@ -62,10 +63,14 @@ export_tree() {
 
 lookup() { awk -F'\t' -v n="$2" '$1==n{print $2}' "$1"; }
 
-# local_dir NAME -> the working copy's directory, whatever bucket holds it (never the overlay).
+# The user's core pack (fleet-stack README § Packs) may keep a Matt Pocock skill as personal.
+CORE="${MP_CORE:-$("$(dirname "$(readlink -f "$0")")/../skills/method/workflow/bin/project-resolve.sh" --core 2>/dev/null | sed 's/^PACK=//' || true)}"
+
+# local_dir NAME -> the working copy's directory: a fleet-stack bucket first, then the core
+# pack's skills (any layout); never an overlay.
 local_dir() {
   local d
-  for d in "$LOCAL"/*/"$1"; do
+  for d in "$LOCAL"/*/"$1" ${CORE:+"$CORE"/skills/*/"$1" "$CORE"/skills/"$1"}; do
     [ -d "$d" ] || continue
     case "$d" in */overlays/*) continue ;; esac
     echo "$d"; return 0

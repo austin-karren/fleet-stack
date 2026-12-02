@@ -2,7 +2,7 @@
 
 fleet-stack is MIT (see `LICENSE`). It carries these works under their own licenses:
 
-- **Matt Pocock's skills**, https://github.com/mattpocock/skills, MIT. Thirty skills under
+- **Matt Pocock's skills**, https://github.com/mattpocock/skills, MIT. Thirty-one skills under
   `skills/engineering/` and `skills/method/` are copies at the commit in
   `vendor/mattpocock/PIN`, with local edits. `bin/mattpocock-skills status` lists which are
   edited; `/skill:sync-mattpocock-skills` updates them.
