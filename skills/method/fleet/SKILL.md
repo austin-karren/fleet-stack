@@ -90,10 +90,11 @@ sub-orchestrator handles routing, tokens, arming, re-review DMs and context for 
 escalates only user-facing items, cross-group rulings, merges and security findings, in an
 hourly DIGEST sent only on change.
 
-## 4. Utility workspace
+## 4. Utility tabs
 
-Create it (SPAWN.md) and start the **runner worker** (5-minute beat for its cap poll; sole git actor in the
-main checkout) and the **sweep worker** (30-minute beat: CONTEXT-METER over every child, plan usage via `plan-usage.sh` (RED at 90%), blocked
+As tabs of the project's parent space (SPAWN.md § Utility workers), start the **runner worker**
+only when the pack's `stage:` is `shared-machine` (5-minute beat for its cap poll; sole git actor
+in the main checkout) and always the **sweep worker** (30-minute beat: CONTEXT-METER over every child, plan usage via `plan-usage.sh` (RED at 90%), blocked
 agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges). Add any utility
 worker the pack's `comms` or stage skills name. All utility workers except the runner are briefed as readers.
 
@@ -128,7 +129,7 @@ Drain `orchestrator/inbox/` on every wake; move handled files to `inbox/done/`.
 - **BLOCKED** → supply the one thing, or go red.
 - **BLOCKED-PROMPT** → red at once; mark that child's tokens stuck in STATE.md.
 - **DECISION** → hold that dispatcher; run `/skill:grill-with-docs`; answer by prompt; log it.
-- **UI events** (PR-READY and DONE that carry screenshots; a WALK result) carry the PR's `## Screenshots` URL (plus any tracker or artifact link from the `ui-pr-screenshots` toolkit); report that link to the user, never a folder path. **ARTIFACT** `<id> <html path>` comes only for a feature-branch supplement (`ui-pr-screenshots`) → publish it, link it as an `Also:` line in the PR, DM per overlay.
+- **UI events** (PR-READY and DONE that carry screenshots; a WALK result) carry the PR's `## Screenshots` URL (plus any tracker or artifact link from the `ui-pr-screenshots` toolkit); report that link to the user, never a folder path. **ARTIFACT** `<id> <html path>` comes only for a feature-branch supplement (`ui-pr-screenshots`) → publish it, link it as an `Also:` line in the PR, DM per the pack's `comms` skill.
 - **Manual-review links** (from the runner, or any lane when the user is walking): a localhost or tailnet URL for a stage or branch, or any link the user will open by hand → report the link to the user at once, as the link itself (localhost and tailscale both). Never a folder path. The runner reports the stage URL and commit when it switches a stage for a walk.
 - **DRAFT** → § 8. **HANDOFF** → CONTEXT-METER succession (SPAWN.md).
 Speak to the user only on events; a gate that needs the user ends the turn red, and red also pings the user through the channel the pack's `comms` skill names (none: the chat alone).
@@ -211,7 +212,7 @@ Tear a task dispatcher down as soon as its task is done (last PR MERGED, or hand
 
 SPAWN.md sequences: a dispatcher goes when its queue is empty and its last PR is MERGED; a
 branch that is not MERGED stays pushed with a line saying why. Fleet end: every `fleet-<fleet>-*` timer stopped, utility tabs, utility
-workspace, main checkout on `main` and clean, `$FLEET_DIR` kept with an `ARCHIVED` file holding
+tabs closed, main checkout on `main` and clean, `$FLEET_DIR` kept with an `ARCHIVED` file holding
 the date (`date -I > $FLEET_DIR/ARCHIVED`): `/fleet-status` completion skips archived fleets, and a
 later `/skill:fleet --name <same>` must not resume one; it says so and asks for a new name. Report removed and left.
 Then sweep `git worktree list` for orphans from earlier runs and remove every merged one, never

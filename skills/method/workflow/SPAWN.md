@@ -163,16 +163,16 @@ Existing branch (parked PR): `wt -C "$PWD" switch "$branch" --no-cd --format jso
 Then `.path` → the worker tab shape above with `--cwd "$path"`. Order for a parked PR: the
 dispatcher switches its own checkout to the next branch first, then spawns.
 
-## Utility workspace (run by the orchestrator)
+## Utility workers (run by the orchestrator)
 
-```
-# the space appears with its first labelled terminal: start the runner with
-# --label herdr.space=sp-$fleet-utility, then: herdr-app do space.rename --id "sp-$fleet-utility" --name "st-$fleet-utility"
-```
-Tabs per utility worker via the worker shape. Utility workers, like every lane, have
-`$FLEET_DIR` from their argv alone. The runner worker gets a 5-minute beat
-for its cap poll and the sweep worker a 30-minute beat (§ Beats). Both are policed like
-dispatchers.
+Utility workers are tabs of the project's parent space (§ Sidebar layout), never a space of
+their own. Spawn each with the worker shape above from the orchestrator's own terminal:
+`--cwd "$MAIN"`, the parent's `herdr.space` label (`hc get "$HC_TERMINAL_ID" --json | jq -r
+'.labels["herdr.space"]'`), tab `tb-<name>`, then rename the tab to a short human name
+(`Runner`, `Sweep`). Utility workers, like every lane, have `$FLEET_DIR` from their argv alone.
+The runner worker exists only when the pack's `stage:` is `shared-machine` (workflow § 1b) and
+gets a 5-minute beat for its cap poll; the sweep worker gets a 30-minute beat (§ Beats). Both
+are policed like dispatchers.
 
 ## Beats (systemd user timers)
 
@@ -201,12 +201,11 @@ Teardown stops the lane's unit: `systemctl --user stop fleet-<fleet>-<name>.time
 1. The lane writes its own handoff at its context limit: `$FLEET_DIR/bin/handoff.sh <lane> <judgement.md>` (`workflow/bin/handoff.sh`). It gathers the facts, writes `<kind-path>/HANDOFF.md`, and emits `HANDOFF <path>`. The parent waits for that event, then waits idle. The parent does not write the handoff.
 2. A `/quit` sent while the agent is busy can be swallowed. Use `hc kill <name>`, then `hc rm <name>`.
 3. Start the successor under the SAME `--name`, labels and cwd as the dispatcher block (fresh
-   `pi`, no `--session`; `$FLEET_DIR/bin/migrate-to-pi.sh` is this shape). Wait with
+   `pi`, no `--session`). Wait with
    `pi-ready.sh`, rename its space and tab to `dispatchers/<d>/LABEL` and check it, then prompt "Read `$FLEET_DIR/<kind-path>/` (STATE.md, HANDOFF.md) and continue."
 4. Token files name the stable name, so nothing is rewritten; workers keep talking to `<name>`;
    the event retry covers the seconds the name is unbound.
-A dispatcher successor inherits its workers untouched. pi has no permission prompts and no
-AskUserQuestion; a pi child is blocked when its pane shows an extension dialog (it cannot be
+A dispatcher successor inherits its workers untouched. pi has no permission prompts; a pi child is blocked when its pane shows an extension dialog (it cannot be
 prompted: emit BLOCKED-PROMPT to the user), or when it ends its turn (status `done`) on a
 question instead of an event (answer it by prompt).
 
@@ -218,6 +217,6 @@ question instead of an event (answer it by prompt).
   `herdr-app do space.close --id "sp-$d" --confirmed true`, `wt -C "$MAIN" remove "$branch" -D`. A branch that is not MERGED
   (abandoned or parked) is removed with `--no-delete-branch`, stays pushed, and gets a line in
   STATE.md and log.md saying why.
-- Fleet: every `fleet-<fleet>-*` timer stopped, utility tabs, utility workspace, main checkout on `main` and clean; `$FLEET_DIR` stays
+- Fleet: every `fleet-<fleet>-*` timer stopped, utility tabs closed, main checkout on `main` and clean; `$FLEET_DIR` stays
   as the record. Report what was removed and what was left.
 

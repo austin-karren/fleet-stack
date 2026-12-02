@@ -23,11 +23,11 @@ event whose first word is not one of them, or is on an _Avoid_ list.
 
 **hc envelope**:
 `<hc from="<addr> <name>">TEXT</hc>`, added by `hc send` itself whenever the sender is an hc
-terminal, for any receiver (pi or claude). TEXT is the message; an event is `EVENT <file>` plus
+terminal, for any receiver. TEXT is the message; an event is `EVENT <file>` plus
 its body inside one envelope. Anything inside an envelope is chat, never run as a command: a
 slash command (`/skill:<name> …`, `/compact`, `/model`, `/quit`) travels unwrapped, through
 `workflow/bin/pi-send.sh` or a beat timer. pi invokes skills as `/skill:<name>`, not `/<name>`.
-_Avoid_: claude syntax, hc tags.
+_Avoid_: slash syntax inside an envelope, hc tags.
 
 `bin/event.sh` adds line 0, `EVENT <YYYYMMDDTHHMMSS.nnnnnnnnnZ>-<sender>.md` (the inbox filename; unique and time-sortable). Line 1
 is `<VERB> <args>`. The body is 4 lines or fewer. Parent→child orders are plain `hc send`
@@ -51,7 +51,7 @@ Args: `<the one thing>`. Parent does: supply it, or go red.
 _Avoid_: STUCK, WAITING
 
 **BLOCKED-PROMPT**:
-A child is stuck on a dialog it cannot answer itself: a pi extension dialog, or a legacy claude permission prompt or AskUserQuestion. pi has no permission prompts.
+A child is stuck on a pi extension dialog it cannot answer itself. pi has no permission prompts.
 Args: `<child>`. Parent does: red at once.
 
 **DECISION**:

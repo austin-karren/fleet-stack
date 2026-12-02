@@ -7,7 +7,7 @@ Definitions only. Procedure lives in [`SKILL.md`](SKILL.md) and [`SPAWN.md`](SPA
 
 ### Orchestrator
 Runs `/fleet`. One per **fleet**; the user's own session in the main checkout. Grants every
-**token**, sends every outward message, escalates to the human, owns the **utility workspace**,
+**token**, sends every outward message, escalates to the human, owns the **utility tabs**,
 polices **dispatcher** context, tears the fleet down. Effort medium. Measures its own context.
 _Avoid_: top orchestrator, controller, manager.
 
@@ -36,12 +36,12 @@ babysit of a **parked PR**. Gets a worktrunk worktree, its own write token, neve
 `main`, and is removed when its PR state is MERGED.
 _Avoid_: stacked lane, side worktree.
 
-### Utility workspace
-One workspace on the main checkout, created by the orchestrator, holding the fleet's utility
-workers as tabs: **runner worker**, **sweep worker**, and any the pack names. Only the runner
-worker runs git there; the others are readers. Agents never share the user's own tab or
-workspace.
-_Avoid_: orchestrator pane, shared tab.
+### Utility tabs
+The fleet's utility workers, each a tab of the project's parent space on the main checkout,
+spawned by the orchestrator: **runner worker** (only with a `shared-machine` stage), **sweep
+worker**, and any the pack names. Only the runner worker runs git there; the others are readers.
+Agents never share the user's own tab.
+_Avoid_: utility workspace, utility space, orchestrator pane, shared tab.
 
 ### Runner worker
 The utility worker that executes the dev-runner ritual for whoever holds the **runner token**.
@@ -135,7 +135,7 @@ push is followed by re-request in the same turn. Pushes dismiss approvals.
 _Avoid_: lock the PR, hold.
 
 ### Red
-A blocking question to the user that ends the turn. In pi: the turn ends (status `done`) on the question, sent red through the channel the pack's `comms` skill names; pi has no AskUserQuestion. Legacy claude lanes use AskUserQuestion, so the pane shows blocked.
+A blocking question to the user that ends the turn: the turn ends (status `done`) on the question, sent red through the channel the pack's `comms` skill names; pi has no AskUserQuestion.
 Standalone dispatchers and the orchestrator go red; a dispatcher under a fleet never does.
 _Avoid_: prompt the user, ask.
 
