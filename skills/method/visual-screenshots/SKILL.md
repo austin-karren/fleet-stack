@@ -13,7 +13,7 @@ Example: #5027 → `## Screenshots` with 8 attached shots.
    After every capture, `ls` the exact path and read the size from the PNG header; a wrong agent-browser flag writes no file or one named `--full-page`.
 2. Pick 6 to 10 representative states and copy them into a scratch folder next to the new body file.
 3. Back up the body: `gh pr view N --json body -q .body > before.md`, then `test -s before.md`.
-4. Write the new body: add or replace `## Screenshots` above the CodeRabbit marker. Per image, a caption line (app, width, state, theme, before/after) above `![caption](./file.png)`. Keep existing Linear or artifact links as `Also:` lines. Lists, not tables.
+4. Write the new body: add or replace `## Screenshots` above any review-bot marker the repo uses (the pack's `comms` skill names it). Per image, a caption line (app, width, state, theme, before/after) above `![caption](./file.png)`. Keep existing Linear or artifact links as `Also:` lines. Lists, not tables.
 5. Run `gh pr edit N --body-file <body> --attach './file.png#caption'`, once per image. gh rewrites each `./` ref to a `user-attachments` URL; refs resolve against the body file's folder.
 6. Read the body back: no `](./` left, each `user-attachments` URL returns 200 `image/png` with `-H "Authorization: token $(gh auth token)"`, and the CodeRabbit region is byte-identical to `before.md`.
 
