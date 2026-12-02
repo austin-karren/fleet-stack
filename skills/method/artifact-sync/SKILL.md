@@ -15,7 +15,7 @@ Standalone skill for working with Claude artifacts. Can be called directly or fr
 Tracker writes follow the task sync contract (`workflow/SKILL.md` § 1c) and are limited to:
 - A document in the project (when called from the task sync skill)
 - Board proposals
-- Design tasks: a Backlog task in the project, labelled `needs-design`, assigned to Austin, for each open design question the artifact raises. Each one gets a board reminder, the same as the task sync skill does. Never a Selected or In Progress task.
+- Design tasks: a Backlog task in the project, labelled `needs-design`, assigned to the user, for each open design question the artifact raises. Each one gets a board reminder, the same as the task sync skill does. Never a Selected or In Progress task.
 
 Nothing else is written: no glossary, ADR, spec, milestone, or project edits, and no edits to an existing task. Fetching writes local files only, never claude.ai.
 

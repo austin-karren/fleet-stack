@@ -1,6 +1,6 @@
 ---
 name: visual-walkthrough
-description: Async walkthrough of a UI change that the user opens on his own time — live tailnet links plus a Linear document of screenshots in walk order. Use when UI work is ready for the user to look at, such as a walked UI PR, a finished feature, or a stage switched to a branch.
+description: Async walkthrough of a UI change that the user opens on his own time — live tailnet links plus a tracker document of screenshots in walk order. Use when UI work is ready for the user to look at, such as a walked UI PR, a finished feature, or a stage switched to a branch.
 ---
 
 # Visual walkthrough
@@ -21,9 +21,9 @@ Serve the stage by following `tailscale-serve`. Post:
 - The seed login for each link (persona and email from the repo README).
 - One line: the runner keeps the stage on this branch until the user is done or another walk needs the stage.
 
-## 2. Linear document
+## 2. Tracker document
 
-Create a Linear document on the ST issue (`save_document` with the issue), with images uploaded per `visual-screenshots` § Linear comment. One section per changed screen, in walk order:
+Create a document on the task (Linear: `save_document` with the issue; GitHub: a comment on the issue), with images uploaded per `visual-screenshots` § Tracker comment. One section per changed screen, in walk order:
 
 - A one-line "what to look for".
 - The before and after screenshots, each with a caption.
@@ -36,4 +36,4 @@ Use lists, not tables. Update the same document on later rounds. Post its link i
 
 A testbook is a walkthrough for many scenarios: numbered steps, persona chips, navigation by visible row names (never raw routes), and a per-step critique prompt. Verify the names against the stage DB.
 
-Done when the chat message holds the branch and commit, every deep link with its login, and the Linear document link, and every deep link returned 2xx/3xx.
+Done when the chat message holds the branch and commit, every deep link with its login, and the tracker document link, and every deep link returned 2xx/3xx.

@@ -1,6 +1,6 @@
 ---
 name: ui-pr-screenshots
-description: "Where a UI PR's screenshots go — attached on the PR itself under `## Screenshots` by default, plus a Linear comment, Linear document or Claude artifact only from the toolkit, with a Slack DM per artifact. Use whenever you open or update a PR that changes UI, or publish any Claude artifact."
+description: "Where a UI PR's screenshots go — attached on the PR itself under `## Screenshots` by default, plus a tracker comment, tracker document or Claude artifact only from the toolkit, with a Slack DM per artifact. Use whenever you open or update a PR that changes UI, or publish any Claude artifact."
 ---
 
 # UI PR screenshots
@@ -15,9 +15,9 @@ Every UI PR carries captioned before/after screenshots in its own body, under `#
 
 Each toolkit link goes on a secondary `Also:` line under `## Screenshots`, below the attached images. Keep any existing Linear or artifact link the same way.
 
-- Complex issue, or a reviewer outside GitHub needs the shots -> a Linear comment on the ST issue (`visual-screenshots` § Linear comment).
-- A flow the user should click through -> a Linear document (`visual-walkthrough`).
-- Documentation of a feature -> a Linear document or an artifact.
+- Complex issue, or a reviewer outside GitHub needs the shots -> a tracker comment on the task (`visual-screenshots` § Tracker comment).
+- A flow the user should click through -> a tracker document (`visual-walkthrough`).
+- Documentation of a feature -> a tracker document or an artifact.
 - Live iteration with an agent -> `prototype`.
 - Feature-branch UI PR -> an artifact, by the deterministic test below.
 

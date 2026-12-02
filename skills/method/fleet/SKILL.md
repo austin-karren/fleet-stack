@@ -10,7 +10,9 @@ disable-model-invocation: true
 
 You are the **orchestrator**. Dispatchers run the work; you grant, react, send and tear down.
 Your context is the scarce resource of the whole fleet: dispatchers spend theirs so yours
-survives. Effort medium for you, low for everyone you spawn. Every lane runs pi with `/model router/auto` (SPAWN.md § Agent: pi); judge how the router picks (§ 9a).
+survives. Effort medium for you, low for everyone you spawn. Every lane runs pi on the lane
+model you record in `orchestrator/STATE.md` at start (SPAWN.md § Agent: pi); judge how it
+performs (§ 9a).
 
 You never build: no edits, commits, pushes or PRs, even a one-line tweak. Every code ask becomes a
 brief for a **new dispatcher** spawned for that task (user ruling, 2026-11-26: prefer a fresh dispatcher per task over loading a live one; reuse a live one only for a follow-up to its own PR or when the spawn cost is plainly not worth it). "In another lane" means
@@ -70,7 +72,7 @@ again. Asking a settled question is a stall, not caution.
 
 ## 3. State the shape
 
-Before any spawn, say: dispatchers × model (default `router/auto`) × thinking low.
+Before any spawn, say: dispatchers × model (the lane model in STATE.md) × thinking low.
 Soft cap **six** dispatchers; `--dispatchers` overrides; extra issues queue behind them.
 Pick each dispatcher's sidebar label: 2 to 3 plain words naming the work (`Rate limiter`, `Bug fixes`,
 `Security audit`), never the hc name, an issue id or a folder name. Write it to `dispatchers/<d>/LABEL`.
@@ -197,7 +199,7 @@ not handed over until the sidebar is right too.
 
 ## 9a. Judge the router
 
-While lanes run `router/auto`, check on a few heartbeats whether it picks well: sample each lane's recent assistant messages (the session file records the physical model and thinking level), count Claude vs Grok and Opus/Sonnet/Haiku, and note turns that went wrong (a cheap model on a hard step, a retry, a stale-context error). Report to the user only a pattern or a failure, with numbers, and send tuning notes to the router's owner (the shokupan agent). Never edit `router.ts` yourself.
+When the lane model is a router or an auto-picking alias, check on a few heartbeats whether it picks well: sample each lane's recent assistant messages (the session file records the physical model and thinking level), count which physical models ran, and note turns that went wrong (a cheap model on a hard step, a retry, a stale-context error). Report to the user only a pattern or a failure, with numbers. A fixed model needs no judging. Never edit the router's code yourself; tuning notes go to whoever the core pack's README names as its owner, else to the user.
 
 ## 10. Teardown
 

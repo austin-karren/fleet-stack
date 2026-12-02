@@ -9,7 +9,8 @@ short and true.
 
 ## Preferences
 
-- Model for lanes: `router/auto` (say otherwise per fleet).
+- Model for lanes: `<provider>/<model>` (pi's id; say otherwise per fleet).
+- Worker model (optional): a cheaper id for mechanical work a brief marks as such.
 - Reviews: every PR gets a `review` before it merges.
 - Reports: digest first, detail below.
 

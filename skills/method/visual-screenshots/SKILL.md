@@ -1,6 +1,6 @@
 ---
 name: visual-screenshots
-description: Attach a UI PR's captioned screenshots to the PR body with `gh --attach`, and the recipes for the toolkit extras (Linear comment, artifact page). Use when any UI PR needs its screenshots shown.
+description: Attach a UI PR's captioned screenshots to the PR body with `gh --attach`, and the recipes for the toolkit extras (tracker comment, artifact page). Use when any UI PR needs its screenshots shown.
 ---
 
 # Visual screenshots
@@ -19,9 +19,9 @@ Example: #5027 → `## Screenshots` with 8 attached shots.
 
 Done when every check in step 6 passes. No DM.
 
-## Linear comment (toolkit)
+## Tracker comment (toolkit)
 
-Upload each image with the Linear MCP `prepare_file_upload` and PUT the bytes at once (the signed URL lasts 60 s; one file at a time). Post ONE `save_comment` on the ST issue: a line naming the PR, then per image a caption line above its markdown. Check that `list_comments` shows each image in `attachments`. Link it as `Also: <issue url>#comment-<first 8 of the comment id>`.
+Upload each image with the Linear MCP `prepare_file_upload` and PUT the bytes at once (the signed URL lasts 60 s; one file at a time). Post ONE comment on the task (Linear: `save_comment`; GitHub: `gh issue comment`): a line naming the PR, then per image a caption line above its markdown. Check that `list_comments` shows each image in `attachments`. Link it as `Also: <issue url>#comment-<first 8 of the comment id>`.
 
 ## Artifact (toolkit)
 

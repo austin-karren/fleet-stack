@@ -5,16 +5,14 @@ predict an id. Quote every value. One command per tool call (LAW 8).
 
 ## Agent: pi
 
-Every lane runs pi. The default model is the router, `router/auto` (Claude on the enterprise
-plan, Grok 4.7 on the user's xAI plan; the router picks per turn):
-`env "FLEET_DIR=$FLEET_DIR" pi --model "$model" --thinking low`, with `$model` defaulting to
-`router/auto`. `router/claude` is Claude only and `router/xai` is Grok only; use one only when
-the user says so for a lane. A fixed Claude model is `claude-code/<id>`, for example
-`claude-code/claude-haiku-5-5`. The router lives in `~/.pi/agent/extensions/router.ts`; a lane
-that started before a router change needs `/reload`, then `/model router/auto` (sent with
-`pi-send.sh`). Amazon Bedrock is switched off in pi (blank `amazon-bedrock` entry in
-`~/.pi/agent/auth.json`); no lane may use it. pi has no permission classifier, so tools run ungated;
-LAW 8 (one command per tool call) still holds, by discipline.
+Every lane runs pi: `env "FLEET_DIR=$FLEET_DIR" pi --model "$model" --thinking low`.
+`$model` is the lane model the fleet's `orchestrator/STATE.md` records; the orchestrator sets
+it at start from the core pack's README ("Model for lanes", `fleet` § 1) and, with no core
+pack, from pi's default model (`pi --list-models` shows the ids; a provider-pinned id is
+`<provider>/<model>`). A lane started before a model change takes `/model <id>` through
+`pi-send.sh`. Thinking is low for every lane unless the brief says otherwise. pi has no
+permission classifier, so tools run ungated; LAW 8 (one command per tool call) still holds, by
+discipline.
 
 **Slash commands.** `hc send` from inside an hc terminal wraps the text in `<hc from>` tags,
 so pi's command parser never sees a `/command`: the model may still act on a wrapped
@@ -150,8 +148,8 @@ hc run --bg --keep --name "$name" --no-parent --outlive-parent --cwd "$PWD" \
 herdr-app do tab.rename --id "tb-$name" --name "$name"
 ~/.agents/skills/workflow/bin/pi-ready.sh "$name" 60 && hc send "$name" "$(cat "$brief")"
 ```
-The worker model is the lane's (`--model claude-code/claude-haiku-5-5` where the lane's Cost rule says
-haiku). pi has no subagents: a worker is always an hc pi terminal, and a one-shot task with no
+The worker model is the lane's, or the cheaper worker model the core pack's README names for
+mechanical work ("Worker model", optional). pi has no subagents: a worker is always an hc pi terminal, and a one-shot task with no
 follow-up can run headless as `pi -p --model "$model" --thinking low "<prompt>"`.
 Briefs are files; long prompts do not survive shell quoting, and inline backticks run
 substitution. The brief's final line is the delivery command, written out with the
