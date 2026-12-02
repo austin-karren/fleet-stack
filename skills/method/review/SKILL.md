@@ -25,7 +25,7 @@ Infer the type from the target. If it is unclear, ask one question with the opti
 
 This skill routes; the checks live in other skills. Load the one for the type before you review:
 
-- **code** → the `code-review` skill (`~/.agents/skills/code-review`, with the fleet overlay). It runs the two axes, Standards and Spec, in parallel sub-agents.
+- **code** → the `code-review` skill (`~/.agents/skills/code-review`). It runs the two axes, Standards and Spec, in parallel sub-agents; `fleet-review` step 2 says how a lane uses them.
 - **skills, walkthrough, audit, planning** → the checks in the table above, applied by `fleet-review` in a lane.
 
 In a lane, `fleet-review` owns the packet format and `code-review` owns the axes.
@@ -38,6 +38,15 @@ In a lane, `fleet-review` owns the packet format and `code-review` owns the axes
 4. **Spawn.** The dispatcher block in `workflow/SPAWN.md`, label `Review`. For code and walkthrough, the worktree is detached at the PR head. For skills, the worktree is detached at the fleet-stack head. The lane never commits. Model: the lane model the fleet's `orchestrator/STATE.md` names (default `router/auto`), thinking low.
 5. **Wait** for the lane's NOTE. Read `dispatchers/d-review/packet.md`. Do not shut the lane down: the user may take it for a manual session.
 6. **When the user runs `/skill:done`** in the lane, the context comes back to you as `DONE.md`. Act on what it asks (a new dispatcher, a board item, a prototype run), then shut the lane down: `hc kill d-review`, remove the d-review roster row, close tab `tb-d-review`, remove its worktree, log the teardown in `orchestrator/log.md`.
+
+## Prototype needed
+
+A `Prototype needed` verdict names one design question. Answer it with a temporary `d-prototype` lane, the same way `d-review` runs:
+
+1. **One at a time, overwrite.** Only one `d-prototype` exists. If an old one is still there (`herdr-app ls` lists `tb-d-prototype`, or `hc get d-prototype` is not `gone`), archive its `packet.md`, `BRIEF.md` and `log.md` to `dispatchers/d-prototype-archive/<question>/`, kill it (`hc kill d-prototype`), close tab `tb-d-prototype`, and remove its worktree. Never reuse an old lane's context.
+2. **Brief.** `$FLEET_DIR/dispatchers/d-prototype/BRIEF.md`: the question in one line, the issue or PR it came from, the review packet path, and every screenshot or description the user attached. Add a **Return to** line naming the spawning agent and its hc address. `START.md`: "Run `/skill:fleet-prototype` as `d-prototype`."
+3. **Spawn.** The dispatcher block in `workflow/SPAWN.md`, label `Prototype`, on a throwaway branch `proto/<issue-id>-<slug>`; the lane model from the fleet's `orchestrator/STATE.md`. The lane never opens a PR.
+4. **Relay** its NOTE verbatim (the reply block in `fleet-prototype`). The lane stays up until the user runs `/skill:done` in it; then tear it down as for `d-review`.
 
 ## Reply to the user (keep it to this)
 

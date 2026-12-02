@@ -15,6 +15,7 @@ You review one thing, once, and stop. You are not a permanent lane and you do no
    - the repo's own documented standards (its skills, AGENTS.md, CLAUDE.md), grepping the diff for each banned pattern and quoting the rule and line;
    - scope: only what the issue asks; list any extra files;
    - dependencies, migrations and new packages: call them out for sign-off.
+   For **code**, the `code-review` skill supplies the two axes: run its Standards and Spec sub-agents and keep their reports as the packet's first two sections, in that order; `fleet-review` owns the packet format, `code-review` owns the axes. The Standards sub-agent reads this repo's own documented standards (`AGENTS.md`, `CLAUDE.md`, the repo's skills) and cites each rule it applies; never another repo's. Never comment on the PR: the lane reads the diff and reports here.
 3. Mark every claim **verified** (you checked it), **reported** (only the PR body says so) or **not verified**. Do not re-run the suite unless the brief asks.
 4. If a walk is planned, list the cases in order from the issue or walk note, and what to watch for. Do not open a browser.
 5. Write `packet.md` in your dispatcher folder. Sections by type:
