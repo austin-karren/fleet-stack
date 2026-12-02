@@ -9,7 +9,7 @@ Where screenshots go (default and toolkit): see `ui-pr-screenshots`.
 
 Example: #5027 → `## Screenshots` with 8 attached shots.
 
-1. Take every changed state, before and after, at key widths, light and dark. The full set stays in `~/Pictures/fleet-screenshots/<PR>-st-<n>/`.
+1. Take every changed state, before and after, at key widths, light and dark. The full set stays in `~/Pictures/fleet-screenshots/<PR>-<task id>-<n>/`.
    After every capture, `ls` the exact path and read the size from the PNG header; a wrong agent-browser flag writes no file or one named `--full-page`.
 2. Pick 6 to 10 representative states and copy them into a scratch folder next to the new body file.
 3. Back up the body: `gh pr view N --json body -q .body > before.md`, then `test -s before.md`.

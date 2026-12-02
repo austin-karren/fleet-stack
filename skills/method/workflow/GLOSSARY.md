@@ -52,6 +52,19 @@ The utility worker on a 30-minute beat timer that measures every child's context
 over-cap tokens, and nudges an idle parent with `INBOX <n>`.
 _Avoid_: monitor, watchdog, timer.
 
+## Run shapes
+
+### Under a fleet
+A `/workflow` run whose terminal argv carries `FLEET_DIR` (`bin/fleet-self.sh` confirms it): the
+parent is the **orchestrator**, the run speaks only in **events**, and it never goes **red**.
+_Avoid_: in a fleet, fleet mode, child run.
+
+### Standalone
+A `/workflow` run with no `FLEET_DIR`: the user's session is the **dispatcher** and also holds
+the orchestrator's generic duties (grants tokens to itself, is its own **runner worker**,
+merges, goes **red** to the user), one branch at a time in the checkout it started in.
+_Avoid_: solo, local mode, no-fleet.
+
 ## Topology
 
 ### Workspace, tab, worktree
