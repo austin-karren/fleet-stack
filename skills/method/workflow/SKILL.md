@@ -32,7 +32,7 @@ term is contested, [`SPAWN.md`](SPAWN.md) before any spawn or teardown, `$FLEET_
 (standalone: [`LAWS.md`](LAWS.md)) before writing a brief, [`CONTEXT-METER.md`](CONTEXT-METER.md)
 before measuring a child, [`PUBLISHING.md`](PUBLISHING.md) before anything a human reads.
 
-Kinds in one breath: **orchestrator** grants and sends; **dispatcher** owns one workspace, one
+Kinds in one breath: **orchestrator** grants and sends; **dispatcher** owns one space, one
 worktree, one branch at a time, a queue; **worker** is a tab on the dispatcher's checkout —
 readers unbounded, one writer holding the write token. Effort: orchestrator medium,
 dispatcher low, worker low.

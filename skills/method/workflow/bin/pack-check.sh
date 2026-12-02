@@ -9,7 +9,7 @@
 set -uo pipefail
 checkout=${1:?usage: pack-check.sh <checkout>}
 here=$(dirname "$0")
-out=$("$here/pack-scaffold.sh" "$checkout" 2>&1); rc=$?
+out=$("$here/pack-scaffold.sh" "$checkout" 2>&1) || true
 pack=$(sed -n 's/^PACK=//p' <<<"$out" | head -1)
 [ -n "$pack" ] || { echo "pack-check: scaffold failed: $out" >&2; exit 1; }
 bad=0

@@ -20,12 +20,16 @@ while IFS= read -r line; do
   esac
 done < <("$self" "$lane")
 [ -n "$FLEET_DIR" ] && [ "$got" = "$lane" ] || { echo "handoff: fleet-self returned nothing for $lane" >&2; exit 1; }
+export FLEET_DIR   # event.sh reads it from the environment
 dir="$FLEET_DIR/dispatchers/$lane"
 if [ ! -d "$dir" ]; then
   dir=$(ls -d "$FLEET_DIR"/dispatchers/*/workers/"$lane" 2>/dev/null | head -1 || true)
 fi
 [ -n "$dir" ] && [ -d "$dir" ] || { echo "handoff: no lane folder for $lane under $FLEET_DIR" >&2; exit 1; }
-parent=$(sed -nE 's/^(Parent|Return to):[[:space:]]*([A-Za-z0-9_-]+).*/\2/p' "$dir/BRIEF.md" 2>/dev/null | head -1)
+parent=""
+if [ -r "$dir/BRIEF.md" ]; then
+  parent=$(sed -nE 's/^(Parent|Return to):[[:space:]]*([A-Za-z0-9_-]+).*/\2/p' "$dir/BRIEF.md" | head -1 || true)
+fi
 [ -n "$parent" ] || parent=orchestrator
 [ -r "$judge" ] || { echo "handoff: cannot read $judge" >&2; exit 1; }
 
@@ -50,7 +54,7 @@ else
 fi
 roster_row=$(grep -F "| $lane |" "$FLEET_DIR/ROSTER.md" 2>/dev/null | head -1 || true)
 log_tail=$(tail -n 12 "$dir/log.md" 2>/dev/null || echo "(no log.md)")
-inbox=$(ls "$dir/inbox" 2>/dev/null | grep -v '^done$' || true)
+inbox=$(find "$dir/inbox" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | sort || true)
 [ -n "$inbox" ] || inbox="(none)"
 
 out="$dir/HANDOFF.md"

@@ -12,7 +12,7 @@ polices **dispatcher** context, tears the fleet down. Effort medium. Measures it
 _Avoid_: top orchestrator, controller, manager.
 
 ### Dispatcher
-Runs `/workflow` (or a pack's dispatcher skill that reads it first). One **workspace**, one **worktree**, one branch at a time, a
+Runs `/workflow` (or a pack's dispatcher skill that reads it first). One **space**, one **worktree**, one branch at a time, a
 queue of issues. Disposable: everything a successor needs is in its `$FLEET_DIR` folder. Speaks
 to its parent only in **events**; under a fleet it emits DECISION or BLOCKED and idles instead
 of asking. Owns its checkout, its **workers**, its issues' tracker state, its workers' context.
@@ -22,7 +22,7 @@ own context, and works one branch at a time in the checkout it started in.
 _Avoid_: pod, lead, sub-fleet.
 
 ### Worker
-A tab in the dispatcher's workspace on the dispatcher's checkout. Roles: build, adversarial
+A tab in the dispatcher's space on the dispatcher's checkout. Roles: build, adversarial
 reviewer, one-time PR reviewer, PR babysit, tracker, comms drafter. A **reader** reads files and
 remote state; review happens on pushed heads only (the writer pushes a WIP commit first) and
 compilation and tests are checked through CI on that head, so readers never queue on the

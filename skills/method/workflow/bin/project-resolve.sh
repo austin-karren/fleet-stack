@@ -17,7 +17,7 @@ raw=$(git -C "$checkout" remote get-url origin 2>/dev/null) || { echo "project-r
 
 # git@github.com:Org/repo.git and https://github.com/Org/repo.git both become github.com/Org/repo
 # git@host:Org/repo.git, ssh://git@host/Org/repo.git and https://host/Org/repo.git all become host/org/repo
-norm=$(printf '%s' "$raw" | sed -E 's#^git@([^:]+):#https://\1/#; s#^ssh://(git@)?#https://#; s#^http://#https://#; s#\.git$##; s#/$##' | tr 'A-Z' 'a-z')
+norm=$(printf '%s' "$raw" | sed -E 's#^git@([^:]+):#https://\1/#; s#^ssh://(git@)?#https://#; s#^(https://[^/:]+):[0-9]+/#\1/#; s#^http://#https://#; s#\.git$##; s#/$##' | tr 'A-Z' 'a-z')
 key=${norm#https://}
 
 [ -r "$toml" ] || { echo "project-resolve: cannot read $toml" >&2; exit 1; }
@@ -36,6 +36,7 @@ for name, row in data.items():
         continue
     remote = row.get("remote", "").removesuffix(".git").rstrip("/")
     remote = re.sub(r"^ssh://(git@)?", "", remote).removeprefix("https://").removeprefix("http://")
+    remote = re.sub(r"^([^/:]+):[0-9]+/", r"\1/", remote)
     remote = re.sub(r"^git@([^:]+):", r"\1/", remote).lower()
     if remote == key:
         print(os.path.expanduser(row.get("pack", "")))

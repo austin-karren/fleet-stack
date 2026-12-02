@@ -34,6 +34,7 @@ $FLEET_DIR/                       ~/.claude/fleets/<fleet-name>/
   ROSTER.md                       every live agent this fleet owns (see ROSTER contract)
   orchestrator/NAME HC_ADDR STATE.md HANDOFF.md log.md inbox/ inbox/done/
   dispatchers/<d>/BRIEF.md START.md STATE.md HANDOFF.md log.md drafts/ inbox/ inbox/done/
+  dispatchers/<d>/workers/<w>/BRIEF.md log.md HANDOFF.md   (the brief's first line: `Parent: <d>`)
 ```
 
 After a restart `$FLEET_DIR` can be empty, so `$FLEET_DIR/...` collapses to `/dispatchers/...`.
@@ -53,10 +54,10 @@ match in any fleet means an orphan: put it on the user's board, never adopt it s
 
 **STATE.md contract** — rewritten by its owner in the same turn as every event sent or
 received; the crash-resume source. It is the present picture, rewritten in place, never
-appended to. Dispatcher: workspace id, worktree path, current branch,
+appended to. Dispatcher: space id, worktree path, current branch,
 current issue + PR + PR state, queue remaining, worker roster (name, tab id, role, own-worktree
 path), tokens held, last event sent + ack, `compacted: true|false`. Orchestrator: fleet name,
-permission mode, dispatcher roster (name, workspace id, model), utility roster, tokens and
+permission mode, dispatcher roster (name, space id, model), utility roster, tokens and
 holders, queue, parked PRs. `log.md` holds history; grants and orders the parent sent are
 logged there. A HANDOFF.md lives only inside `$FLEET_DIR`; a successor resumes from the
 folder (ROSTER.md, STATE.md, HANDOFF.md, the inbox), never from a file elsewhere.
@@ -144,13 +145,18 @@ names exists on the worktree's ref, else inline the instructions.
 
 ## Worker (run by the dispatcher)
 
+Variables: `$d` is your own name (the dispatcher's); `$name` the worker's (`w-<role>`); `$brief`
+the path of the brief you wrote for it; `$model` the worker model (below).
+
 ```
 space=$(hc get "$HC_TERMINAL_ID" --json | jq -r '.labels["herdr.space"]')   # the dispatcher's own space
+wdir="$FLEET_DIR/dispatchers/$d/workers/$name"; mkdir -p "$wdir"
+{ echo "Parent: $d (events: $FLEET_DIR/bin/event.sh $d $name <file>)"; cat "$brief"; } > "$wdir/BRIEF.md"   # handoff.sh reads Parent:
 hc run --bg --keep --name "$name" --no-parent --outlive-parent --cwd "$PWD" \
   --label "herdr.space=$space" --label "herdr.tab=tb-$name" --label "fleet=$(basename "$FLEET_DIR")" \
   -- env "FLEET_DIR=$FLEET_DIR" pi --model "$model" --thinking low
 herdr-app do tab.rename --id "tb-$name" --name "$name"
-~/.agents/skills/workflow/bin/pi-ready.sh "$name" 60 && hc send "$name" "$(cat "$brief")"
+~/.agents/skills/workflow/bin/pi-ready.sh "$name" 60 && hc send "$name" "$(cat "$wdir/BRIEF.md")"
 ```
 The worker model is the lane's, or the cheaper worker model the core pack's README names for
 mechanical work ("Worker model", optional). pi has no subagents: a worker is always an hc pi terminal, and a one-shot task with no

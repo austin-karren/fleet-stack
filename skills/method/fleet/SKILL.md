@@ -1,6 +1,6 @@
 ---
 name: fleet
-description: Run a fleet — one orchestrator spawning disposable dispatchers, each running /workflow in its own herdr workspace under the repo's pack — and own the tokens, the events, the sends and the teardown.
+description: Run a fleet — one orchestrator spawning disposable dispatchers, each running /workflow in its own herdr space under the repo's pack — and own the tokens, the events, the sends and the teardown.
 disable-model-invocation: true
 ---
 
@@ -86,7 +86,7 @@ ask) and `START.md` (it names the skill as `/skill:<dispatcher-skill>`).
 
 ### Sub-orchestrators
 
-Past about six dispatchers, group them under sub-orchestrators, each in its own workspace. A
+Past about six dispatchers, group them under sub-orchestrators, each in its own space. A
 sub-orchestrator handles routing, tokens, arming, re-review DMs and context for its group, and
 escalates only user-facing items, cross-group rulings, merges and security findings, in an
 hourly DIGEST sent only on change.
@@ -212,8 +212,7 @@ Tear a task dispatcher down as soon as its task is done (last PR MERGED, or hand
 
 
 SPAWN.md sequences: a dispatcher goes when its queue is empty and its last PR is MERGED; a
-branch that is not MERGED stays pushed with a line saying why. Fleet end: every `fleet-<fleet>-*` timer stopped, utility tabs, utility
-tabs closed, main checkout on `main` and clean, `$FLEET_DIR` kept with an `ARCHIVED` file holding
+branch that is not MERGED stays pushed with a line saying why. Fleet end: every `fleet-<fleet>-*` timer stopped, utility tabs closed, main checkout on `main` and clean, `$FLEET_DIR` kept with an `ARCHIVED` file holding
 the date (`date -I > $FLEET_DIR/ARCHIVED`): `/fleet-status` completion skips archived fleets, and a
 later `/skill:fleet --name <same>` must not resume one; it says so and asks for a new name. Report removed and left.
 Then sweep `git worktree list` for orphans from earlier runs and remove every merged one, never
