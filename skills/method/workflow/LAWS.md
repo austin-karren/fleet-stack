@@ -23,8 +23,8 @@ every brief `cat`s the fleet copy. Standalone `/workflow` reads this file direct
    EXIT trap; a suspended holder is live — ask whether it progresses, never reclaim on age.
    Targeted tests are free; verify scope by the output's file count, because a filtered test
    command can silently run the whole suite.
-   Busy probe: `ps -eo args | grep -E "vitest\.mjs|vitest/dist" | grep -v "bin/bash -c" | grep -vc grep`
-   (nonzero = busy; match argv, never comm). Full runs use `--maxWorkers=4`.
+   Busy probe: the pack's stage or test skill names the process pattern (match argv, never comm;
+   nonzero = busy). Full runs take the worker cap that skill sets.
 8. **One command per tool call.** Under auto mode the classifier blocks compound commands;
    split a blocked compound and retry once. The runner release's three separate commands are
    this law.

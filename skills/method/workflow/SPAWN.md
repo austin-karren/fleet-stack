@@ -74,7 +74,7 @@ Fleets run in herdr-app; the `herdr workspace|tab|agent` CLI belongs to the reti
 - **Space** (sidebar): created by the `herdr.space=<id>` label on its first terminal. Unnamed spaces take their first terminal's folder name, so rename it at once with `herdr-app do space.rename --id <id> --name <name>`.
 - **Tab**: created by the `herdr.tab=<id>` label. Unnamed tabs show a number, so rename with `herdr-app do tab.rename --id <id> --name <name>`.
 Use stable ids `sp-<dispatcher>` and `tb-<agent>` so renames and closes need no lookup. Display names are for people: see "Sidebar layout" below. `herdr-app ls` shows spaces, tabs and terminals. A terminal without the herdr.* labels runs but is invisible in the window.
-`hc run` has no `--env`; pass `FLEET_DIR` through `env` in argv. hc terminals do not inherit `AWS_PROFILE`; set it in the argv of anything that needs AWS.
+`hc run` has no `--env`; pass `FLEET_DIR` through `env` in argv. hc terminals do not inherit the shell's environment; anything a lane needs (a cloud profile, a token path) goes in its argv the same way.
 
 **Fleet identity lives on the terminal, nowhere else.** `workflow/bin/fleet-self.sh` reads it and refuses a terminal that breaks any of these:
 - argv contains `FLEET_DIR=<abs path>` under `~/.claude/fleets/<fleet-name>/`.
@@ -114,10 +114,14 @@ The sidebar must read at a glance: one group per project, human names, no pile o
 - **herdr cannot move a terminal between spaces.** Choose the space with the `herdr.space`
   label when you spawn; changing it later means restarting the lane.
 - **Only touch your own fleet's spaces.** Another fleet's or a person's spaces are theirs;
-  ask their orchestrator (finance did this by `hc send`).
+  ask their orchestrator by `hc send`.
 - Record the layout in `ROSTER.md` after any change.
 
 ## Dispatcher (run by the orchestrator)
+
+Variables: `$MAIN` is the repo's main checkout (the orchestrator's cwd); `$d` the dispatcher's
+name (`d-<work>`); `$branch` the branch the pack's convention gives the task (BRIEF-common);
+`$model` the lane model in `orchestrator/STATE.md`.
 
 ```
 json=$(wt -C "$MAIN" switch -c "$branch" -b origin/main --no-cd --format json)

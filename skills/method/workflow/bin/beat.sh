@@ -8,5 +8,6 @@ PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:$PATH"
 state=$(hc get "$1" --json 2>/dev/null | jq -r '.status.state // empty')
 case "$state" in
   idle|done) exec hc send "$1" "$2" ;;
-  *) echo "beat.sh: $1 is ${state:-unknown}; skipped" ;;
+  "") echo "beat.sh: $1 is not a live terminal; stop its timer" >&2; exit 1 ;;
+  *) echo "beat.sh: $1 is $state; skipped" ;;
 esac

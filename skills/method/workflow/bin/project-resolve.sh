@@ -16,27 +16,33 @@ git -C "$checkout" rev-parse --git-dir >/dev/null 2>&1 || { echo "project-resolv
 raw=$(git -C "$checkout" remote get-url origin 2>/dev/null) || { echo "project-resolve: no origin in $checkout" >&2; exit 1; }
 
 # git@github.com:Org/repo.git and https://github.com/Org/repo.git both become github.com/Org/repo
-norm=$(printf '%s' "$raw" | sed -E 's#^git@([^:]+):#https://\1/#; s#\.git$##; s#/$##')
+# git@host:Org/repo.git, ssh://git@host/Org/repo.git and https://host/Org/repo.git all become host/org/repo
+norm=$(printf '%s' "$raw" | sed -E 's#^git@([^:]+):#https://\1/#; s#^ssh://(git@)?#https://#; s#^http://#https://#; s#\.git$##; s#/$##' | tr 'A-Z' 'a-z')
 key=${norm#https://}
 
 [ -r "$toml" ] || { echo "project-resolve: cannot read $toml" >&2; exit 1; }
 
 pack=$(python3 - "$toml" "$key" <<'PY'
-import sys, tomllib
+import os, re, sys, tomllib
 path, key = sys.argv[1], sys.argv[2]
-with open(path, "rb") as f:
-    data = tomllib.load(f)
+try:
+    with open(path, "rb") as f:
+        data = tomllib.load(f)
+except tomllib.TOMLDecodeError as e:
+    print(f"project-resolve: {path} does not parse: {e}", file=sys.stderr)
+    sys.exit(3)
 for name, row in data.items():
     if name == "core" or not isinstance(row, dict):
         continue
     remote = row.get("remote", "").removesuffix(".git").rstrip("/")
-    remote = remote.removeprefix("https://").removeprefix("http://")
+    remote = re.sub(r"^ssh://(git@)?", "", remote).removeprefix("https://").removeprefix("http://")
+    remote = re.sub(r"^git@([^:]+):", r"\1/", remote).lower()
     if remote == key:
-        print(row.get("pack", ""))
+        print(os.path.expanduser(row.get("pack", "")))
         sys.exit(0)
 sys.exit(1)
 PY
-) || { echo "project-resolve: no pack for $key" >&2; exit 1; }
+) || { rc=$?; [ "$rc" = 3 ] && exit 1; echo "project-resolve: no pack for $key" >&2; exit 1; }
 
 [ -n "$pack" ] || { echo "project-resolve: registry row for $key has no pack path" >&2; exit 1; }
 printf 'PACK=%s\n' "$pack"

@@ -5,7 +5,8 @@ The words agents use to talk to each other in a fleet or workflow run, kept in t
 are the drift we have seen; never send them.
 
 This file is the single source. `bin/event.sh` reads the `**VERB**` lines below and refuses an
-event whose first word is not one of them, or is on an _Avoid_ list.
+event whose first word is not one of them. _Avoid_ words are for the reader: a receiver that
+sees one asks the sender which defined term it means.
 
 ## Keep it current
 
@@ -92,7 +93,7 @@ Args: `PASS|FAIL|BLOCKED #N <sha>`.
 _Avoid_: RUNNER RESULT, WALK-DONE, WALKED
 
 **RUNNER-MAINT**:
-A request for maintenance on the shared stage or its machine (restart a dev pane, prune build cache) that serves no PR and no sha. r-runner answers GO or HOLD, then sends NOTE when finished.
+A request for maintenance on the shared stage or its machine (restart a dev pane, prune build cache) that serves no PR and no sha. The runner worker answers GO or HOLD, then sends NOTE when finished.
 Args: `<what> <why>`, e.g. `restart webapp RSS 3.4G`, `buildkit-prune nightly`.
 _Avoid_: RUNNER-NEED without a sha, NOTE asking for a restart
 
@@ -157,7 +158,7 @@ An adversarial reviewer's score and findings for one head. Args: `#N r<round> @<
 A builder asks its dispatcher for reviewers on a head. Args: `#N head <sha>`.
 
 **WALK-PLAN**:
-What a walk must exercise, written for r-runner. Args: `for r-runner: <summary>`.
+What a walk must exercise, written for the runner worker. Args: `for runner: <summary>`.
 
 ## Words inside a message
 

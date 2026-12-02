@@ -25,8 +25,8 @@ You review one thing, once, and stop. You are not a permanent lane and you do no
    - **audit:** Findings (each with severity, file and line, and whether it is a security finding; security findings go to the user and are not filed), Not checked.
    - **planning:** Goal, Gaps, Assumptions, Open decisions, What would change the plan.
    Keep each section to a few lines. Name the owner dispatcher from ROSTER.md where it applies.
-6. Pick the verdict: Accepted | Accepted for walk | Needs changes (say what, and who should do it) | Prototype needed (state the design question in one line; the review skill hands it to `d-prototype`).
-7. Send one event to the agent named in **Return to** (the spawner; do not assume it is the orchestrator): `$FLEET_DIR/bin/event.sh <return-to-name> d-review NOTE review <verdict> on <PR or issue>`, whose body is the reply block in the `review` skill (Verdict, Stage, Chat with, Walk, Conditions, and the stay-up reminder). The orchestrator relays that body verbatim. Then wait. The user may take the lane for a manual session (a hand walk, fixes, or a design discussion). Do not shut down and do not start other work.
+6. Pick the verdict: Accepted | Accepted for walk | Needs changes (say what, and who should do it) | Prototype needed (state the design question in one line; the review skill hands it to `d-prototype`) | Findings (audit: the count and the top one) | Open questions (planning).
+7. Send one event to the agent named in **Return to** (the spawner; do not assume it is the orchestrator): write a file whose first line is `NOTE review <verdict> on <PR or issue>` and whose body is the reply block in the `review` skill (Verdict, Stage, Chat with, Walk, Conditions, and the stay-up reminder), then run `$FLEET_DIR/bin/event.sh <return-to-name> d-review <that file>` (the script takes a file, never inline text). The orchestrator relays that body verbatim. Then wait. The user may take the lane for a manual session (a hand walk, fixes, or a design discussion). Do not shut down and do not start other work.
 
 ## Done
 

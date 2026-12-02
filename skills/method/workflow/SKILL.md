@@ -19,7 +19,7 @@ New rules go into the matching skill in ~/.agents/skills, never into auto-memory
 
 ## 0. Detect the shape, load what this run needs
 
-`$FLEET_DIR` set in your own argv (`bin/fleet-self.sh <you>` confirms it; a `.fleet` file or the
+`$FLEET_DIR` set in your own argv (`bin/fleet-self.sh <your hc name>` confirms it; a `.fleet` file or the
 shell's variable is never the source) → **under a fleet**: your parent is
 the orchestrator, you speak only in **events**, you never go **red**. Otherwise → **standalone**:
 the user's session is the dispatcher, you also hold the orchestrator's generic duties (grant
@@ -49,10 +49,23 @@ source: the **project** a task belongs to and the **milestone** it counts toward
 
 | `tasks:` | Read a task from | Write state to | Project | Milestone | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `linear` | the Linear issue (the pack's `comms` skill gives the team) | the issue (state, comment with PR link) | the Linear project (`list_projects`, `get_project`) | the Linear project milestone (`list_milestones`; `save_issue` sets `milestone`) | Linear is the source; a markdown note is never the truth. |
+| `linear` | the Linear issue (the team is named in the pack's `README.md`; the `comms` skill, when there is one, says who to tag) | the issue (state, comment with PR link) | the Linear project (`list_projects`, `get_project`) | the Linear project milestone (`list_milestones`; `save_issue` sets `milestone`) | Linear is the source; a markdown note is never the truth. |
 | `github` | the repo's GitHub issues (`gh issue`), the pack's `comms` skill for who to tag | the issue (label or state, comment with PR link) | the repo (one repo, one project; a GitHub Project v2 only when the pack names it) | the GitHub milestone (`gh issue list --milestone`, `gh issue edit --milestone`) | Issues are the source; a PR closes its issue with `Closes #n`. |
 | `markdown` | `docs/tasks/<milestone-slug>/<NN>-<slug>.md` in the checkout, or `$FLEET_DIR/dispatchers/<d>/BRIEF.md` for a one-off | the same file's `## Status` section | the checkout | the directory; its `README.md` holds the goal and due date | No tracker. The file is the source of truth; keep it current. |
 | `obsidian` | not built | not built | not built | not built | Refuse: say so and stop. |
+
+## 1b. Stage from the pack
+
+`choices.md` `stage:` selects one of these. The stage decides who may touch a running app.
+
+| `stage:` | Runner token | Lanes wait for a turn | What limits it |
+| --- | --- | --- | --- |
+| `shared-machine` | yes: one runner worker switches the one stage | yes | the one stage and its machine |
+| `hosted` | no | no | cloud cost, and the provider's limits |
+| `local` | no | no | this machine's RAM and CPU |
+| `none` | no | no | no stage: tests only |
+
+Only `shared-machine` uses the runner token. A pack never redefines the token; it picks the row.
 
 ## 1c. Task tree
 
@@ -81,19 +94,6 @@ Rules that hold for every source:
   live in its tracker.
 - Reports to the user name a task by its title with the id inside the link, and a milestone by
   its name (never a bare id).
-
-## 1b. Stage from the pack
-
-`choices.md` `stage:` selects one of these. The stage decides who may touch a running app.
-
-| `stage:` | Runner token | Lanes wait for a turn | What limits it |
-| --- | --- | --- | --- |
-| `shared-machine` | yes: one runner worker switches the one stage | yes | the one stage and its machine |
-| `hosted` | no | no | cloud cost, and the provider's limits |
-| `local` | no | no | this machine's RAM and CPU |
-| `none` | no | no | no stage: tests only |
-
-Only `shared-machine` uses the runner token. A pack never redefines the token; it picks the row.
 
 ## 2. Settle the mode
 
@@ -129,7 +129,7 @@ Every task goes to a **build worker** holding the write token, loading the `impl
 brief: the `tdd` skill at pre-agreed seams → typecheck and per-file tests continuously, full suite once
 under the test lock → the `code-review` skill → commit → push. Reviewer workers pin a SHA on the pushed
 head. Spawn shapes: [`SPAWN.md`](SPAWN.md). Inside herdr, workers are tabs (hc pi terminals). pi has no
-subagents, so outside herdr a worker is a headless `pi -p --provider claude-code --model "$model" --thinking low "<brief>"`, one at a time, while you hold the write token yourself.
+subagents, so outside herdr a worker is a headless `pi -p --model "$model" --thinking low "<brief>"` (`$model` as in SPAWN.md § Agent: pi), one at a time, while you hold the write token yourself.
 
 **Every brief starts with premise re-verification** — the task's claims against current main
 (does the bug still reproduce? does the file exist? did another merge move the ground?) —
@@ -198,7 +198,7 @@ machine-local time), work hours only, every 30 min: `Mon..Fri 08..17:11,41`, sen
 heartbeat off hours. Record the unit in your STATE.md; re-create it on resume (timers die on
 reboot). On each beat: drain your inbox, check each open PR
 of yours (state, checks, reviews at head, open threads) and each worker, and act on what moved.
-Emit nothing when nothing changed. Stop it (`systemctl --user stop fleet-<fleet>-<name>.timer`)
+Emit nothing when nothing changed. Stop it (`systemctl --user stop fleet-<fleet>-<name>.timer`; `<fleet>` is the fleet name minus a trailing `-fleet`, SPAWN.md § Beats)
 when your queue is empty and your last PR is MERGED.
 
 ## 4. Gates
@@ -222,7 +222,8 @@ flagged).
 ## 5. Merge
 
 **Ready line** = MERGEABLE + zero unresolved review threads + required checks green on the same
-head + the review bot's walkthrough present for that head. Resolve every thread in the same
+head + the review bot's walkthrough present for that head, when the repo runs one (the pack's
+`comms` skill names it; with none, this term is empty). Resolve every thread in the same
 turn as the fix push and re-count on the new head.
 
 **Catch-up** — a catch-up push fixes merge defects only. A reviewer finding that adds behaviour

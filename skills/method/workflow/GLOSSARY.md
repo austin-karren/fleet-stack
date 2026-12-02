@@ -19,7 +19,7 @@ of asking. Owns its checkout, its **workers**, its issues' tracker state, its wo
 Effort low. **Standalone** (no `$FLEET_DIR`): the user's session is the dispatcher, grants
 tokens to itself, is its own **runner worker**, merges, shows **red** to the user, measures its
 own context, and works one branch at a time in the checkout it started in.
-_Avoid_: sub-orchestrator, pod, lane, lead.
+_Avoid_: pod, lead, sub-fleet.
 
 ### Worker
 A tab in the dispatcher's workspace on the dispatcher's checkout. Roles: build, adversarial
@@ -28,7 +28,7 @@ remote state; review happens on pushed heads only (the writer pushes a WIP commi
 compilation and tests are checked through CI on that head, so readers never queue on the
 **write token**. Any toolchain command (typecheck, test, build, install) is a **write**. Comms
 workers draft into `dispatchers/<d>/drafts/` and emit DRAFT.
-_Avoid_: lane, sub-agent, sub-space, babysit (as a kind).
+_Avoid_: sub-agent, sub-space, babysit (as a kind).
 
 ### Own-worktree worker
 A worker whose branch differs from the dispatcher's current branch — a stacked PR, or the
@@ -46,6 +46,16 @@ _Avoid_: utility workspace, utility space, orchestrator pane, shared tab.
 ### Runner worker
 The utility worker that executes the dev-runner ritual for whoever holds the **runner token**.
 _Avoid_: runner owner (the owner is the orchestrator or the user).
+
+### Lane
+Any agent terminal a fleet spawned: a **dispatcher**, a **worker** or a utility tab. The word for
+the terminal and its folder when the kind does not matter (`d-<name>`, `w-<name>`).
+_Avoid_: agent (ambiguous with the model), pane, session.
+
+### Sub-orchestrator
+An orchestrator for a group of **dispatchers** past the soft cap (fleet § 3), one space each; it
+holds their tokens and context and escalates only what the user must see.
+_Avoid_: group lead, pod.
 
 ### Sweep worker
 The utility worker on a 30-minute beat timer that measures every child's context, flags blocked agents and
@@ -67,11 +77,11 @@ _Avoid_: solo, local mode, no-fleet.
 
 ## Topology
 
-### Workspace, tab, worktree
+### Space, tab, worktree
 herdr's words. A worktree exists iff a branch other than the one already checked out needs a
-checkout — never per agent. A tab is where a worker lives. A workspace is a dispatcher's, the
-user's, or the utility one.
-_Avoid_: space, sub-space, pane (for an agent).
+checkout — never per agent. A tab is where a worker lives. A space is a dispatcher's or the
+project's parent (which holds the orchestrator and the utility tabs).
+_Avoid_: workspace (herdr's old word), sub-space, pane (for an agent).
 
 ### Fleet
 An orchestrator plus its dispatchers. A standalone `/workflow` run is not a fleet.
@@ -139,7 +149,7 @@ _Avoid_: report, status, digest, ping.
 
 ### Ready line
 MERGEABLE + zero unresolved review threads + required checks green on the same head + the
-review bot's walkthrough present for that head.
+review bot's walkthrough present for that head, when the repo runs one (the pack names it).
 _Avoid_: green, ready-ish.
 
 ### Freeze
@@ -158,5 +168,5 @@ spawn it. "It was quicker myself" is the failure, not an exception.
 _Avoid_: guideline, reminder.
 
 ### Homonym: merge lane
-"Merge lane" in a team's chat is their word for merge order among humans and stays. The
-retired agent-kind word is "lane".
+"Merge lane" in a team's chat is their word for merge order among humans and stays; a **lane**
+here is an agent terminal.

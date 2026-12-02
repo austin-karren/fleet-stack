@@ -11,7 +11,7 @@ Fails (exit 1) when:
   - a SKILL.md frontmatter block does not parse as YAML (pi then skips the skill
     with a startup warning; an unquoted `description: a: b` is the usual cause).
 
-Run from the repo root. Writes nothing. Run in CI and before a manifest change.
+Runs from anywhere inside the repo. Writes nothing. Run in CI and before a manifest change.
 """
 import glob
 import json
@@ -112,6 +112,11 @@ def skill_dirs():
 
 
 def main():
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode != 0:
+        print("check-plugin: not inside a git checkout", file=sys.stderr)
+        return 2
+    os.chdir(top.stdout.strip())
     errors = []
     skills = skill_dirs()
 

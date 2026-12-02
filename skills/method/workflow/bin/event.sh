@@ -3,13 +3,16 @@
 # One call per event. Writes the inbox record, appends the child's log, then prompts the parent;
 # when hc send fails (unknown target, blocked), a detached retry sends every 60 s for 15 min.
 set -u
+[ $# -eq 3 ] || { echo "event.sh: usage: event.sh <parent> <child> <event-file> (the event is a file, never inline text)" >&2; exit 2; }
 parent=$1; child=$2; file=$3
+[ -r "$file" ] || { echo "event.sh: no readable event file at '$file' (the third argument is a path, not the verb)" >&2; exit 2; }
 : "${FLEET_DIR:?FLEET_DIR is not set}"
 case "$parent" in
   orchestrator|"$(cat "$FLEET_DIR/orchestrator/NAME" 2>/dev/null)") pdir="$FLEET_DIR/orchestrator" ;;
   *) pdir="$FLEET_DIR/dispatchers/$parent" ;;
 esac
-cdir="$FLEET_DIR/dispatchers/$child"; [ -d "$cdir" ] || cdir="$(dirname "$pdir")/dispatchers/${child%%-*}"
+# A dispatcher logs in its own folder; a worker logs under its dispatcher's workers/<name>.
+cdir="$FLEET_DIR/dispatchers/$child"; [ -d "$cdir" ] || cdir="$pdir/workers/$child"
 # Language guard: line 1 must start with a verb defined in workflow/EVENTS.md (one source).
 lang="${EVENTS_MD:-$HOME/.agents/skills/workflow/EVENTS.md}"
 if [ -r "$lang" ]; then

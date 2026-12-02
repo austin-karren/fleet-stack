@@ -93,8 +93,10 @@ def skill_name(skill_md):
 try:
     with open(registry, "rb") as fh:
         reg = tomllib.load(fh)
-except (FileNotFoundError, tomllib.TOMLDecodeError) as e:
-    print(f"#err\tregistry {registry}: {e}"); reg = {}
+except FileNotFoundError:
+    reg = {}
+except tomllib.TOMLDecodeError as e:
+    print(f"#fatal\tregistry {registry} does not parse: {e}"); sys.exit(0)
 core = os.path.expanduser(reg.get("core", {}).get("pack", "") or "")
 if core and not os.path.isdir(core):
     print(f"#err\t[core] pack {core} is not a directory"); core = ""
@@ -157,24 +159,37 @@ for r in "${RAW[@]}"; do
   case "$r" in
     "#skip"*) SKIPS+=("${r#*$'\t'}") ;;
     "#err"*)  ERRS+=("${r#*$'\t'}") ;;
+    "#fatal"*) die "${r#*$'\t'}" ;;
     "#core"*) CORE=${r#*$'\t'} ;;
     "#pack"*) PACKS+=("${r#*$'\t'}") ;;
     *) PLAN+=("$r") ;;
   esac
 done
 ROOTS=("$REPO" "$HOME/.agents"); [ -n "$CORE" ] && ROOTS+=("$CORE"); for p in "${PACKS[@]}"; do ROOTS+=("${p#*$'\t'}"); done
+# Roots of past installs: a link into a pack that has since left the registry is stale too.
+ROOTS_FILE="$HOME/.agents/.fleet-stack-roots"
+OLD_ROOTS=(); [ -r "$ROOTS_FILE" ] && mapfile -t OLD_ROOTS < "$ROOTS_FILE"
+STALE_ROOTS=("${ROOTS[@]}"); for r in "${OLD_ROOTS[@]}"; do case " ${ROOTS[*]} " in *" $r "*) ;; *) STALE_ROOTS+=("$r") ;; esac; done
 n_skills=$(printf '%s\n' "${PLAN[@]}" | cut -f1 | grep -c "^$HOME/.agents/skills/[^/]*$" || true)
 n_skills=$((n_skills - 1))   # MATT-POCOCK-SKILLS.md is a file, not a skill
 n_ext=$(printf '%s\n' "${PLAN[@]}" | cut -f1 | grep -c "^$HOME/.pi/agent/extensions/" || true)
 
-# A link under these dirs that points into one of our roots and no longer resolves.
+# A link under these dirs that points into one of our roots and no longer resolves, or into a
+# root that has left the registry (even when it still resolves).
 stale() {
   for dir in "$HOME/.agents/skills" "$HOME/.claude/skills" "$HOME/.pi/agent/extensions" "$HOME/.agents/bin"; do
     [ -d "$dir" ] || continue
     for l in "$dir"/*; do
-      [ -L "$l" ] && [ ! -e "$l" ] || continue
+      [ -L "$l" ] || continue
       t=$(readlink -m "$l")
-      for root in "${ROOTS[@]}"; do case "$t" in "$root"/*) echo "$l"; break ;; esac; done
+      if [ ! -e "$l" ]; then
+        for root in "${STALE_ROOTS[@]}"; do case "$t" in "$root"/*) echo "$l"; break ;; esac; done
+      else
+        for root in "${STALE_ROOTS[@]}"; do
+          case " ${ROOTS[*]} " in *" $root "*) continue ;; esac
+          case "$t" in "$root"/*) echo "$l"; break ;; esac
+        done
+      fi
     done
   done
 }
@@ -244,6 +259,7 @@ for row in "${PLAN[@]}"; do
   mkdir -p "$(dirname "$dst")"
   ln -sfn "$src" "$dst"; made=$((made+1))
 done
+printf '%s\n' "${ROOTS[@]}" > "$ROOTS_FILE"
 if "$0" --check >/dev/null; then
   head1 "installed: $made link(s) changed, ${#STALE[@]} removed"
 else

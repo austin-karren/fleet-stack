@@ -29,13 +29,16 @@ Next: <what the recipient should do, or "none">
 
 If the notes do not fit in a few lines, write them to a file under `$TMPDIR` (else `/tmp`) named `done-<lane>-<date>.md` and put that path in `DONE.md`.
 
-Send it with `event.sh`:
+Then write the event file and send it. `event.sh` takes a file, never inline text, and its first
+line must start with the verb:
 
 ```
-$FLEET_DIR/bin/event.sh <recipient> <lane> DONE <one line>
+ev=$(mktemp)
+{ echo "DONE <lane> on <issue or PR, one line>"; echo "$FLEET_DIR/dispatchers/<lane>/DONE.md"; sed -n '2,5p' "$FLEET_DIR/dispatchers/<lane>/DONE.md"; } > "$ev"
+$FLEET_DIR/bin/event.sh <recipient> <lane> "$ev"
 ```
 
-The body of the event file is `DONE.md`. `DONE` is a verb in `workflow/EVENTS.md`; send it as is, with `DONE.md`'s path in the body.
+`DONE` is a verb in `workflow/EVENTS.md`. The recipient reads the path on line 2 for the full note.
 
 ## Then stop
 

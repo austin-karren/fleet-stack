@@ -3,7 +3,8 @@
 # Run by the lane at its context limit. The script gathers the facts (git, roster row, log
 # tail, unread inbox); the judgement file supplies only the sections that need a model.
 # Resolves the fleet from the lane's hc terminal (`fleet-self.sh`), not from the shell.
-# Writes $FLEET_DIR/dispatchers/<lane>/HANDOFF.md, sends `HANDOFF <path>` to the orchestrator.
+# Writes <lane folder>/HANDOFF.md and sends `HANDOFF <path>` to the lane's parent: the agent named
+# by a "Parent:" or "Return to:" line in its BRIEF.md, else the orchestrator.
 # Exit 2 when a judgement section is missing or empty (nothing is written or sent).
 set -euo pipefail
 lane=${1:?usage: handoff.sh <lane> <judgement.md>}
@@ -20,7 +21,12 @@ while IFS= read -r line; do
 done < <("$self" "$lane")
 [ -n "$FLEET_DIR" ] && [ "$got" = "$lane" ] || { echo "handoff: fleet-self returned nothing for $lane" >&2; exit 1; }
 dir="$FLEET_DIR/dispatchers/$lane"
-[ -d "$dir" ] || { echo "handoff: no lane folder $dir" >&2; exit 1; }
+if [ ! -d "$dir" ]; then
+  dir=$(ls -d "$FLEET_DIR"/dispatchers/*/workers/"$lane" 2>/dev/null | head -1 || true)
+fi
+[ -n "$dir" ] && [ -d "$dir" ] || { echo "handoff: no lane folder for $lane under $FLEET_DIR" >&2; exit 1; }
+parent=$(sed -nE 's/^(Parent|Return to):[[:space:]]*([A-Za-z0-9_-]+).*/\2/p' "$dir/BRIEF.md" 2>/dev/null | head -1)
+[ -n "$parent" ] || parent=orchestrator
 [ -r "$judge" ] || { echo "handoff: cannot read $judge" >&2; exit 1; }
 
 # Required judgement sections: each must exist and have body text before the next heading.
@@ -82,5 +88,5 @@ mv "$tmp" "$out"
 ev=$(mktemp "${TMPDIR:-/tmp}/handoff-event.XXXXXX")
 trap 'rm -f "$ev"' EXIT
 echo "HANDOFF $out" > "$ev"
-"$FLEET_DIR/bin/event.sh" orchestrator "$lane" "$ev"
-echo "handoff: wrote $out and sent HANDOFF"
+"$FLEET_DIR/bin/event.sh" "$parent" "$lane" "$ev"
+echo "handoff: wrote $out and sent HANDOFF to $parent"

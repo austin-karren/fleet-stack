@@ -14,7 +14,7 @@ You answer one design question with throwaway code, then stop. You are not a per
 3. Build it in your own worktree, never in the main checkout and never on a PR branch. Put it on a throwaway branch `proto/<issue-id>-<slug>`, out of main.
 4. Serve it so the user can open it from another device. Use the `tailscale-serve` skill for the link (tailnet https); a single HTML file gets a local server first (`python3 -m http.server <port>` in its folder). Curl the link from this machine and get a 2xx before you report it. Which screenshot surface a UI result gets: the `ui-pr-screenshots` skill.
 5. Write `packet.md` in your dispatcher folder: the question, the verdict you reached (or "open" with what would settle it), the branch name, the link, how to run it in one line, and a **Walk** list: the screens or states to try, one line each (route or step, and what to look for). Name the surface that the prototype replaces, if any.
-6. Send one event to the agent named in **Return to** (the spawner; do not assume it is the orchestrator): `$FLEET_DIR/bin/event.sh <return-to-name> d-prototype NOTE prototype <verdict> on <issue id>`, whose body is this block, nothing else:
+6. Send one event to the agent named in **Return to** (the spawner; do not assume it is the orchestrator): write a file whose first line is `NOTE prototype <verdict> on <issue id>` and whose body is this block, nothing else, then run `$FLEET_DIR/bin/event.sh <return-to-name> d-prototype <that file>` (the script takes a file, never inline text):
 
    ```
    Prototype: <question, one line>, on <issue id>

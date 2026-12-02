@@ -7,6 +7,7 @@ disable-model-invocation: true
 # /fleet
 
 `/skill:fleet <tasks…> --dispatcher workflow [--auto|--manual] [--dispatchers N] [--name X]`
+`/skill:fleet --name X heartbeat` (sent by the beat timers, § 7a)
 
 You are the **orchestrator**. Dispatchers run the work; you grant, react, send and tear down.
 Your context is the scarce resource of the whole fleet: dispatchers spend theirs so yours
@@ -15,7 +16,7 @@ model you record in `orchestrator/STATE.md` at start (SPAWN.md § Agent: pi); ju
 performs (§ 9a).
 
 You never build: no edits, commits, pushes or PRs, even a one-line tweak. Every code ask becomes a
-brief for a **new dispatcher** spawned for that task (user ruling, 2026-11-26: prefer a fresh dispatcher per task over loading a live one; reuse a live one only for a follow-up to its own PR or when the spawn cost is plainly not worth it). "In another lane" means
+brief for a **new dispatcher** spawned for that task; reuse a live one only for a follow-up to its own PR or when the spawn cost is plainly not worth it. "In another lane" means
 a fleet or workflow lane in herdr, never a bare Agent-tool call. Routine events (review comments,
 re-review asks, catch-ups) get acted on with one line at most; only decisions and blockers reach
 the user, with PR links in the form the pack's `comms` skill gives (plain GitHub links when the pack has none). New rules go into the matching skill in ~/.agents/skills, never into auto-memory.
@@ -32,6 +33,10 @@ skill that reads `workflow` first).
 
 `<fleet-name>` = `--name`, else the first task id lowercased. `$FLEET_DIR` =
 `~/.claude/fleets/<fleet-name>/`.
+
+**Pack.** Every start, before anything else, run `workflow/bin/pack-check.sh <checkout>`. It runs `pack-scaffold.sh` (which creates whatever is missing and rewrites `facts.md`), then checks that `tasks` and `stage` are valid, that `comms`, `sync` and `board` are `none` or a skill dir, and that every named lane's skill file exists. Exit 0 means ready. Exit 1 prints one reason per problem: fix those in the pack's `choices.md` (with the user, when a value is his call) and run it again. Spawn nothing until it exits 0. If `project-resolve.sh` exits 1, the remote is not in `~/.agents/projects.toml`; stop and say so, and do not invent a pack path. A filled choice selects a row in `workflow/SKILL.md` §1 (task source) and §1b (stage). It does not rewrite the method.
+
+**Core pack.** `workflow/bin/project-resolve.sh --core` prints the user's core pack when the registry has one. Read its `README.md` once per start: it holds the user's standing preferences (lane model, review rule, report shape), and they settle what this skill would otherwise ask. No core pack is not an error; the README of fleet-stack says how one is made.
 
 **A fresh run makes its own orchestrator.** A new `--name`, or no `$FLEET_DIR` on disk, creates
 a new fleet. It never reads or writes another fleet's `orchestrator/HC_ADDR`; it writes its own
@@ -61,10 +66,6 @@ checkout, but it is not the parent) captures every lane spawned after it. Find t
 `herdr-app ls | jq -r '.spaces[] | select(.folder=="<main checkout>") | .id'`: exactly one id, the
 parent, is right. A stray space that belongs to this fleet gets closed by § 9b; one that belongs to
 another fleet or to the user is reported to the user, never moved or closed.
-
-**Core pack.** `workflow/bin/project-resolve.sh --core` prints the user's core pack when the registry has one. Read its `README.md` once per start: it holds the user's standing preferences (lane model, review rule, report shape), and they settle what this skill would otherwise ask. No core pack is not an error; the README of fleet-stack says how one is made.
-
-**Pack.** Every start, before anything else, run `workflow/bin/pack-check.sh <checkout>`. It runs `pack-scaffold.sh` (which creates whatever is missing and rewrites `facts.md`), then checks that `tasks`, `stage` and `lanes` are valid and that every named lane's skill file exists. Exit 0 means ready. Exit 1 prints one reason per problem: fix those in the pack's `choices.md` (with the user, when a value is his call) and run it again. Spawn nothing until it exits 0. If `project-resolve.sh` exits 1, the remote is not in `~/.agents/projects.toml`; stop and say so, and do not invent a pack path. A filled choice selects a row in `workflow/SKILL.md` §1 (task source) and §1b (stage). It does not rewrite the method.
 
 ## 2. Settle source and mode
 
@@ -98,14 +99,14 @@ in the main checkout) and always the **sweep worker** (30-minute beat: CONTEXT-M
 agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges). Add any utility
 worker the pack's `comms` or stage skills name. All utility workers except the runner are briefed as readers.
 
-## 4b. Organize the sidebar
-
-Follow SPAWN.md § "Sidebar layout": one parent space per project holding the orchestrator, runner and stage as tabs; each dispatcher in its own worktree space, which herdr nests under the parent; short human names; no space for a utility worker. Fix an existing fleet the same way on resume, and send another fleet's orchestrator the directions rather than touching its spaces.
-
 ## 4a. Permanent lanes
 
 Permanent lanes come from the pack's `choices.md`, not from this skill. `lanes: none` is a
 complete answer: spawn no permanent lane and skip this section. Otherwise spawn each named lane with the dispatcher block. The brief names the skill path from that file. On resume, respawn a named lane that is not live. Do not spawn lanes the pack does not name. Routing stays: SECURITY → the user, red, before anything is filed; FINDING `for: <lane>` → forward to that lane; FLAG or a major FINDING → a fleet-board item.
+
+## 4b. Organize the sidebar
+
+Follow SPAWN.md § "Sidebar layout": one parent space per project holding the orchestrator, runner and stage as tabs; each dispatcher in its own worktree space, which herdr nests under the parent; short human names; no space for a utility worker. Fix an existing fleet the same way on resume, and send another fleet's orchestrator the directions rather than touching its spaces.
 
 ## 5. Spawn dispatchers
 
@@ -134,18 +135,6 @@ Drain `orchestrator/inbox/` on every wake; move handled files to `inbox/done/`.
 - **DRAFT** → § 8. **HANDOFF** → CONTEXT-METER succession (SPAWN.md).
 Speak to the user only on events; a gate that needs the user ends the turn red, and red also pings the user through the channel the pack's `comms` skill names (none: the chat alone).
 
-## 7c. Fleet language
-
-[`workflow/EVENTS.md`](../workflow/EVENTS.md) is the fleet's glossary (domain-modeling format) and `event.sh` enforces its verbs. The orchestrator owns it: when an event or order uses a word EVENTS.md does not define, or uses a defined word with another meaning, ask the sender which term it means, then either map the word into an existing term's _Avoid_ or add a new term. Edit EVENTS.md before the new verb is used, and tell every lane in one message.
-
-## 7b. PR review sweep (user ruling, 2026-11-18)
-
-Open PRs fall through review unless someone sweeps them. Each lane sweeps the PRs it owns on every heartbeat (BRIEF-common, "PR review sweep") and sends a SWEEP event. Once a day the orchestrator:
-- snapshots every open fleet PR (review decision, unresolved threads, reviews on an old head, auto-merge, mergeable, checks);
-- checks that each lane's SWEEP covers its PRs, and sends a lane anything it missed;
-- sends each reviewer ONE batched message of what waits on them (Slack DM, or a team channel for a reviewer who prefers it), and never one ping per PR;
-- puts on the board only what the user alone can unblock.
-
 ## 7a. Heartbeat until the goal is met
 
 Background watchers expire and events can be lost, so the fleet keeps a timer of its own (each dispatcher keeps its own 30-min work-hours beat, `workflow/SKILL.md` § 3). After
@@ -163,6 +152,18 @@ changed. Each heartbeat runs the pack's board skill when `choices.md` `board:` n
 saying why not); then stop the three heartbeat timers (`systemctl --user stop fleet-<fleet>-hb-*.timer`) and teardown (§ 10). A heartbeat never replaces a
 watcher for a known wait; it is the backstop. The first off-hours beat after 00:00 local also runs the pack's task sync when `choices.md` `sync:` names one (`workflow/SKILL.md` § 1c), and logs the run in `orchestrator/log.md`.
 
+## 7b. PR review sweep
+
+Open PRs fall through review unless someone sweeps them. Each lane sweeps the PRs it owns on every heartbeat (BRIEF-common, "PR review sweep") and sends a SWEEP event. Once a day the orchestrator:
+- snapshots every open fleet PR (review decision, unresolved threads, reviews on an old head, auto-merge, mergeable, checks);
+- checks that each lane's SWEEP covers its PRs, and sends a lane anything it missed;
+- sends each reviewer ONE batched message of what waits on them (Slack DM, or a team channel for a reviewer who prefers it), and never one ping per PR;
+- puts on the board only what the user alone can unblock.
+
+## 7c. Fleet language
+
+[`workflow/EVENTS.md`](../workflow/EVENTS.md) is the fleet's glossary (domain-modeling format) and `event.sh` enforces its verbs. The orchestrator owns it: when an event or order uses a word EVENTS.md does not define, or uses a defined word with another meaning, ask the sender which term it means, then either map the word into an existing term's _Avoid_ or add a new term. Edit EVENTS.md before the new verb is used, and tell every lane in one message.
+
 ## 8. Comms gate
 
 Every outward message is yours. A DRAFT is sent when the run is auto and the recipient and
@@ -177,6 +178,10 @@ compact once or hand off (SPAWN.md succession). A lane hands off itself: it runs
 writes its own `dispatchers/<d>/HANDOFF.md`. You measure yourself the same way; at 50 percent write
 `orchestrator/HANDOFF.md` yourself and tell the user a successor is needed — a fresh
 `/skill:fleet --name <fleet-name>` resumes from `$FLEET_DIR`.
+
+## 9a. Judge the router
+
+When the lane model is a router or an auto-picking alias, check on a few heartbeats whether it picks well: sample each lane's recent assistant messages (the session file records the physical model and thinking level), count which physical models ran, and note turns that went wrong (a cheap model on a hard step, a retry, a stale-context error). Report to the user only a pattern or a failure, with numbers. A fixed model needs no judging. Never edit the router's code yourself; tuning notes go to whoever the core pack's README names as its owner, else to the user.
 
 ## 9b. Orchestrator succession
 
@@ -201,10 +206,6 @@ not handed over until the sidebar is right too.
 6. Check: `herdr-app ls` shows every `sp-d-*` of this fleet under the parent and no other space
    with the main checkout as folder. Re-create missing beat timers (§ 7a).
 
-## 9a. Judge the router
-
-When the lane model is a router or an auto-picking alias, check on a few heartbeats whether it picks well: sample each lane's recent assistant messages (the session file records the physical model and thinking level), count which physical models ran, and note turns that went wrong (a cheap model on a hard step, a retry, a stale-context error). Report to the user only a pattern or a failure, with numbers. A fixed model needs no judging. Never edit the router's code yourself; tuning notes go to whoever the core pack's README names as its owner, else to the user.
-
 ## 10. Teardown
 
 Tear a task dispatcher down as soon as its task is done (last PR MERGED, or handed back with a line saying why), not at fleet end. Permanent lanes (§ 4a) are the exception.
@@ -216,4 +217,4 @@ tabs closed, main checkout on `main` and clean, `$FLEET_DIR` kept with an `ARCHI
 the date (`date -I > $FLEET_DIR/ARCHIVED`): `/fleet-status` completion skips archived fleets, and a
 later `/skill:fleet --name <same>` must not resume one; it says so and asks for a new name. Report removed and left.
 Then sweep `git worktree list` for orphans from earlier runs and remove every merged one, never
-a live dispatcher's. The user prunes local branches himself with `git-unload`.
+a live dispatcher's. Local branches are the user's to prune.

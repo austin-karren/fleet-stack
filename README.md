@@ -11,14 +11,14 @@ them and never reads them into git.
 
 ```
 skills/method/        fleet, workflow, review, tdd, prototype, done, handoff, herdr, …   (26)
-skills/engineering/   code-review, domain-modeling, wayfinder, triage, grill-with-docs, …  (25)
+skills/engineering/   wayfinder, triage, grill-with-docs, codebase-design, setup-pre-commit, …  (25)
 pi-extensions/        /fleet-status and /fleet-pack for pi (hot reload with /reload)
 install.sh            links everything into ~/.agents, ~/.claude and ~/.pi (--check, --dry-run)
 scripts/check-plugin.py   the gate: manifests, frontmatter, leaks
 examples/core-pack/   a core pack to copy
 ```
 
-Thirty-one of the skills are Matt Pocock's ([mattpocock/skills](https://github.com/mattpocock/skills),
+Thirty-two of the skills are Matt Pocock's ([mattpocock/skills](https://github.com/mattpocock/skills),
 MIT), pinned in `vendor/mattpocock/PIN` and updated with `/skill:sync-mattpocock-skills`. The rest
 are the fleet method. Third-party notices: [THIRD-PARTY.md](THIRD-PARTY.md).
 
@@ -56,8 +56,10 @@ never replaced; links into these repos that no longer resolve are removed.
 ./install.sh --yes       # no prompt
 ```
 
-pi can also install it as a package, without packs: `pi install https://github.com/austin-karren/fleet-stack`.
-Do not do both, or each skill loads twice. Claude Code: `/plugin install fleet-stack@austin-karren`
+pi can also load it as a package: `pi install https://github.com/austin-karren/fleet-stack`. That
+gives pi the skills to read and `/fleet-status`; it links nothing into `~/.agents`, so the
+fleet scripts (`~/.agents/skills/workflow/bin/*`) and packs are not there. To run a fleet, clone
+and run `install.sh`. Do not do both, or each skill loads twice. Claude Code: `/plugin install fleet-stack@austin-karren`
 (validated, otherwise untested).
 
 ## Packs
@@ -94,7 +96,8 @@ Paste these into your agent. Each one points at the script or template that does
 
 > Read `~/fleet-stack/README.md` § Packs. Copy `~/fleet-stack/examples/core-pack` to
 > `~/<name>-pack` (ask me for the name; it can be anything), `git init` it as a private repo,
-> then write `[core] pack = "~/<name>-pack"` into `~/.agents/projects.toml`. Ask me for my
+> then add to `~/.agents/projects.toml` a `[core]` table whose one key is
+> `pack = "~/<name>-pack"` (two lines, as in README § Packs). Ask me for my
 > global rules and write them into its `AGENTS.md` (follow the `writing-for-agents` skill). Run
 > `~/fleet-stack/install.sh --yes`, then `--check`, and show me the output.
 

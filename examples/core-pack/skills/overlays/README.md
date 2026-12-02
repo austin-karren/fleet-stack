@@ -5,7 +5,7 @@ An overlay replaces one fleet-stack skill with your version, without editing fle
 ```
 skills/overlays/<name>/
   SKILL.md        your version; usually "read UPSTREAM.md in full first" plus your deltas
-  UPSTREAM.md     a symlink to ~/fleet-stack/skills/<bucket>/<name>/SKILL.md
+  UPSTREAM.md     a symlink to ~/fleet-stack/skills/<bucket>/<name>/SKILL.md (ls -d ~/fleet-stack/skills/*/<name> finds the bucket)
   <other files>   copied or linked from the original as needed
 ```
 
@@ -17,7 +17,7 @@ Example, from a core pack at `~/my-pack`:
 
 ```
 mkdir -p ~/my-pack/skills/overlays/code-review
-ln -s ~/fleet-stack/skills/engineering/code-review/SKILL.md ~/my-pack/skills/overlays/code-review/UPSTREAM.md
+ln -s ~/fleet-stack/skills/method/code-review/SKILL.md ~/my-pack/skills/overlays/code-review/UPSTREAM.md
 $EDITOR ~/my-pack/skills/overlays/code-review/SKILL.md
 ~/fleet-stack/install.sh --yes
 ```

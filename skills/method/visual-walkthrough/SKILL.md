@@ -17,7 +17,7 @@ Serve the stage by following `tailscale-serve`. Post:
 
 - The branch and the short commit SHA that the stage serves.
 - One exact tailnet deep link per changed screen, in walk order. Curl each one first.
-- Sign in on the tailnet host, not localhost. See the pack's `sst-runner` skill, § Permissions.
+- Sign in on the tailnet host, not localhost. The pack's stage skill (the one its `stage:` row points at) says how.
 - The seed login for each link (persona and email from the repo README).
 - One line: the runner keeps the stage on this branch until the user is done or another walk needs the stage.
 

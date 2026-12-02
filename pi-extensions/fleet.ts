@@ -14,15 +14,24 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const home = homedir();
 const fleetsRoot = join(home, ".claude", "fleets");
-const gate = join(home, ".agents", "skills", "workflow", "bin", "pack-check.sh");
+// The gate ships beside this file (a package install) and is also linked under ~/.agents (install.sh).
+const here = dirname(fileURLToPath(import.meta.url));
+const gateCandidates = [
+  join(here, "..", "skills", "method", "workflow", "bin", "pack-check.sh"),
+  join(home, ".agents", "skills", "workflow", "bin", "pack-check.sh"),
+];
+const gate = gateCandidates.find((p) => existsSync(p)) ?? gateCandidates[1];
 
 function fleetDir(name: string | undefined): string | null {
   if (name) {
+    // A fleet name is one path segment; "../x" and "a/b" are not fleets.
+    if (name.includes("/") || name === "." || name === "..") return null;
     const dir = join(fleetsRoot, name);
     return existsSync(dir) ? dir : null;
   }

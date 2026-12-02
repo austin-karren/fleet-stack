@@ -73,7 +73,7 @@ for key in tasks stage comms sync board; do
   v=$(sed -nE "s/^$key:[[:space:]]*([^#[:space:]][^#]*)#?.*$/\1/p; s/^$key:[[:space:]]*$//p" "$pack/choices.md" | head -1 | sed 's/[[:space:]]*$//')
   [ -n "$v" ] || open="$open $key"
 done
-if ! grep -qE '^lanes:[[:space:]]*none[[:space:]]*$' "$pack/choices.md" && ! grep -qE '^[[:space:]]+- name:' "$pack/choices.md"; then
+if ! grep -qE '^lanes:[[:space:]]*none[[:space:]]*$' "$pack/choices.md" && ! grep -qE '^[[:space:]]*- name:' "$pack/choices.md"; then
   open="$open lanes"
 fi
 
