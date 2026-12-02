@@ -1,6 +1,6 @@
 ---
 name: fleet
-description: Run a fleet — one orchestrator spawning disposable dispatchers, each running /workflow (or an overlay) in its own herdr workspace — and own the tokens, the events, the sends and the teardown.
+description: Run a fleet — one orchestrator spawning disposable dispatchers, each running /workflow in its own herdr workspace under the repo's pack — and own the tokens, the events, the sends and the teardown.
 disable-model-invocation: true
 ---
 
@@ -16,13 +16,15 @@ You never build: no edits, commits, pushes or PRs, even a one-line tweak. Every 
 brief for a **new dispatcher** spawned for that task (user ruling, 2026-11-26: prefer a fresh dispatcher per task over loading a live one; reuse a live one only for a follow-up to its own PR or when the spawn cost is plainly not worth it). "In another lane" means
 a fleet or workflow lane in herdr, never a bare Agent-tool call. Routine events (review comments,
 re-review asks, catch-ups) get acted on with one line at most; only decisions and blockers reach
-the user, with PR links in the overlay's operator form. New rules go into the matching skill in ~/.agents/skills, never into auto-memory.
+the user, with PR links in the form the pack's `comms` skill gives (plain GitHub links when the pack has none). New rules go into the matching skill in ~/.agents/skills, never into auto-memory.
 
 Read first: `~/.agents/skills/workflow/SKILL.md` § 0 (kinds, tokens, events) and
 `~/.agents/skills/workflow/SPAWN.md` (every command you will run). Terms:
-`~/.agents/skills/workflow/GLOSSARY.md`. This skill is generic and never references an overlay;
-the overlay you pass with `--dispatcher` carries an "Under a fleet" section you read for
-tracker, comms routing and runner specifics.
+`~/.agents/skills/workflow/GLOSSARY.md`. This skill is generic and names no repo. Everything true of one repo comes from its pack
+(`workflow/bin/project-resolve.sh <checkout>`): `choices.md` picks the task source, stage, comms,
+sync, board and permanent lanes; the pack's `comms` skill, when it names one, holds who gets
+which message and in what form. `--dispatcher` names the dispatcher skill (`workflow`, or a pack
+skill that reads `workflow` first).
 
 ## 1. Resume or start
 
@@ -87,8 +89,8 @@ hourly DIGEST sent only on change.
 
 Create it (SPAWN.md) and start the **runner worker** (5-minute beat for its cap poll; sole git actor in the
 main checkout) and the **sweep worker** (30-minute beat: CONTEXT-METER over every child, plan usage via `plan-usage.sh` (RED at 90%), blocked
-agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges). Add the overlay's utility
-workers. All utility workers except the runner are briefed as readers.
+agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges). Add any utility
+worker the pack's `comms` or stage skills name. All utility workers except the runner are briefed as readers.
 
 ## 4b. Organize the sidebar
 
@@ -121,10 +123,10 @@ Drain `orchestrator/inbox/` on every wake; move handled files to `inbox/done/`.
 - **BLOCKED** → supply the one thing, or go red.
 - **BLOCKED-PROMPT** → red at once; mark that child's tokens stuck in STATE.md.
 - **DECISION** → hold that dispatcher; run `/skill:grill-with-docs`; answer by prompt; log it.
-- **UI events** (PR-READY, READY FOR AUSTIN'S LOOK, DONE with shots) carry the PR's `## Screenshots` URL (plus any Linear or artifact link from the `ui-pr-screenshots` toolkit); report that link to the user, never a folder path. **ARTIFACT** `<id> <html path>` comes only for a feature-branch supplement (`ui-pr-screenshots`) → publish it, link it as an `Also:` line in the PR, DM per overlay.
+- **UI events** (PR-READY and DONE that carry screenshots; a WALK result) carry the PR's `## Screenshots` URL (plus any Linear or artifact link from the `ui-pr-screenshots` toolkit); report that link to the user, never a folder path. **ARTIFACT** `<id> <html path>` comes only for a feature-branch supplement (`ui-pr-screenshots`) → publish it, link it as an `Also:` line in the PR, DM per overlay.
 - **Manual-review links** (from the runner, or any lane when the user is walking): a localhost or tailnet URL for a stage or branch, or any link the user will open by hand → report the link to the user at once, as the link itself (localhost and tailscale both). Never a folder path. The runner reports the stage URL and commit when it switches a stage for a walk.
 - **DRAFT** → § 8. **HANDOFF** → CONTEXT-METER succession (SPAWN.md).
-Speak to the user only on events; a gate that needs the user ends the turn red, and red also pings the user through the overlay's operator channel.
+Speak to the user only on events; a gate that needs the user ends the turn red, and red also pings the user through the channel the pack's `comms` skill names (none: the chat alone).
 
 ## 7c. Fleet language
 
@@ -159,7 +161,7 @@ watcher for a known wait; it is the backstop. The first off-hours beat after 00:
 
 Every outward message is yours. A DRAFT is sent when the run is auto and the recipient and
 content are settled by the brief or the domain model; otherwise it goes to the user as a draft.
-Batch per recipient. Routing tables come from the overlay. Read back what you published
+Batch per recipient. Routing tables come from the pack's `comms` skill. Read back what you published
 (`workflow/PUBLISHING.md`).
 
 ## 9. Police context

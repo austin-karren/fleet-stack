@@ -1,6 +1,6 @@
 ---
 name: workflow
-description: Run one dispatcher's queue of tasks — settle source and mode, spawn workers as tabs on a shared checkout, gate, merge — standalone or as a dispatcher under /fleet. Generic; tracker and comms come from an overlay.
+description: Run one dispatcher's queue of tasks — settle source and mode, spawn workers as tabs on a shared checkout, gate, merge — standalone or as a dispatcher under /fleet. Generic; task source, stage and comms come from the repo's pack.
 ---
 
 # /workflow
@@ -194,7 +194,7 @@ percent compact once or hand off. Standalone, measure yourself.
 
 **Heartbeat.** When your queue starts, create one systemd user timer (SPAWN.md § Beats,
 machine-local time), work hours only, every 30 min: `Mon..Fri 08..17:11,41`, sending
-`/skill:workflow heartbeat` (an overlay sends its own skill) to your own terminal. No
+`/skill:workflow heartbeat` (a pack dispatcher skill sends its own name) to your own terminal. No
 heartbeat off hours. Record the unit in your STATE.md; re-create it on resume (timers die on
 reboot). On each beat: drain your inbox, check each open PR
 of yours (state, checks, reviews at head, open threads) and each worker, and act on what moved.

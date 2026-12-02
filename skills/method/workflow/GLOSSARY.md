@@ -12,7 +12,7 @@ polices **dispatcher** context, tears the fleet down. Effort medium. Measures it
 _Avoid_: top orchestrator, controller, manager.
 
 ### Dispatcher
-Runs `/workflow` (or its overlay). One **workspace**, one **worktree**, one branch at a time, a
+Runs `/workflow` (or a pack's dispatcher skill that reads it first). One **workspace**, one **worktree**, one branch at a time, a
 queue of issues. Disposable: everything a successor needs is in its `$FLEET_DIR` folder. Speaks
 to its parent only in **events**; under a fleet it emits DECISION or BLOCKED and idles instead
 of asking. Owns its checkout, its **workers**, its issues' tracker state, its workers' context.
@@ -38,7 +38,7 @@ _Avoid_: stacked lane, side worktree.
 
 ### Utility workspace
 One workspace on the main checkout, created by the orchestrator, holding the fleet's utility
-workers as tabs: **runner worker**, **sweep worker**, and overlay-named ones. Only the runner
+workers as tabs: **runner worker**, **sweep worker**, and any the pack names. Only the runner
 worker runs git there; the others are readers. Agents never share the user's own tab or
 workspace.
 _Avoid_: orchestrator pane, shared tab.
@@ -135,7 +135,7 @@ push is followed by re-request in the same turn. Pushes dismiss approvals.
 _Avoid_: lock the PR, hold.
 
 ### Red
-A blocking question to the user that ends the turn. In pi: the turn ends (status `done`) on the question, sent red through the overlay's operator channel; pi has no AskUserQuestion. Legacy claude lanes use AskUserQuestion, so the pane shows blocked.
+A blocking question to the user that ends the turn. In pi: the turn ends (status `done`) on the question, sent red through the channel the pack's `comms` skill names; pi has no AskUserQuestion. Legacy claude lanes use AskUserQuestion, so the pane shows blocked.
 Standalone dispatchers and the orchestrator go red; a dispatcher under a fleet never does.
 _Avoid_: prompt the user, ask.
 
