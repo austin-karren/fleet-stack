@@ -1,6 +1,6 @@
 # fleet-stack
 
-A method for running fleets of coding agents, as skills any agent tool can read. One
+A method for running fleets of coding agents, written as skills any agent tool can read. One
 orchestrator grants and relays; dispatchers run queues on worktrees; workers build, review and
 walk. The skills say who may do what, in what words, and what counts as done.
 
@@ -9,47 +9,105 @@ fleet-stack holds the **method** only. Anything true of one machine or one repo 
 pack** per repo (that repo's procedures and choices). Packs are private; fleet-stack links into
 them and never reads them into git.
 
-```
-skills/method/        fleet, workflow, review, tdd, prototype, done, handoff, herdr, …   (26)
-skills/engineering/   wayfinder, triage, grill-with-docs, codebase-design, setup-pre-commit, …  (25)
-pi-extensions/        /fleet-status and /fleet-pack for pi (hot reload with /reload)
-install.sh            links everything into ~/.agents, ~/.claude and ~/.pi (--check, --dry-run)
-scripts/check-plugin.py   the gate: manifests, frontmatter, leaks
-examples/core-pack/   a core pack to copy
-```
+- [The method](#the-method): what a fleet is and why it is shaped this way
+- [What runs it](#what-runs-it): the tools each part needs, and what they are interchangeable with
+- [Install](#install): pi, Claude Code, or as a plain skills folder
+- [Packs](#packs) and [One prompt away](#one-prompt-away): your core pack, a repo's pack, running a fleet
+- [Add a skill](#add-a-skill)
+- [Build your own](#build-your-own): a prompt that rebuilds the method on the tools you already use
 
-Thirty-two of the skills are Matt Pocock's ([mattpocock/skills](https://github.com/mattpocock/skills),
-MIT), pinned in `vendor/mattpocock/PIN` and updated with `/skill:sync-mattpocock-skills`. The rest
-are the fleet method. Third-party notices: [THIRD-PARTY.md](THIRD-PARTY.md).
+## The method
+
+Running several coding agents at once is mostly not an AI problem. The agents write code fine;
+what breaks is everything around the commit: two agents editing the same file, four branches
+racing a strict up-to-date policy, a UI change merging before anyone looked at it, five separate
+pings about one batch of work. fleet-stack is one answer to that outer loop. It came out of a
+year of running fleets on a production monorepo, and every rule in it is a bug that was paid for
+once ([docs/METHOD.md § 12](docs/METHOD.md#12-what-running-it-taught)). It is one way to
+work, not the way; the ideas below stand on their own whatever tools you run them on.
+
+**Three kinds of agent, and one invariant.** An **orchestrator** (your own session, in the main
+checkout) grants every permission, sends every message a person reads, and tears the fleet down.
+It never edits code. A **dispatcher** owns a queue of tasks and one git worktree, one branch at a
+time; it reviews and merges. **Workers** are tabs on the dispatcher's checkout: one builds (and
+holds the write token), the others read, review pushed commits and watch CI. Parallelism is more
+dispatchers, not more worktrees. The invariant is that the user has **one conversation**: however
+many agents run, the orchestrator speaks for the run.
+
+**Children speak only in events.** A child never asks its parent a question in its own pane; it
+sends a five-line event (`PR-READY`, `MERGED`, `BLOCKED`, `DECISION`, ...). An event is a file
+first, written into the parent's inbox, and a prompt second. The file is the record and the
+prompt is only the doorbell, so a missed prompt loses nothing: the parent drains its inbox on
+every wake. Every brief ends with the exact command that sends the event, because a worker that
+only writes its report into its own pane leaves its parent waiting forever.
+
+**Permission is a file.** A token is one line in `$FLEET_DIR/tokens/`: holder, purpose, time.
+Only the granter creates it; an absent file is not an invitation. The write token serialises
+edits, the merge token serialises the order PRs enter the merge queue, the migration slot makes
+migration numbers merge-order positions, the runner token hands one shared dev stage to one
+dispatcher at a time, and a `mkdir` lock keeps full test suites to one per machine.
+
+**State lives in files, so any agent is disposable.** `~/.claude/fleets/<name>/` holds the laws,
+briefs, tokens, inboxes, state and logs. A dispatcher at half its context writes a handoff and a
+successor resumes from the folder under the same name; nothing re-points. Parents measure a
+child's context from outside, because children cannot read their own meter reliably.
+
+**Heartbeats, not watchers.** Background watchers expire and prompts get lost, so every level
+keeps a timer: the orchestrator drains its inbox and sweeps every open PR on a beat, each
+dispatcher checks its own PRs and workers, and a sweep worker measures context and flags stuck
+agents. A beat with nothing to say says nothing.
+
+**Gates look different from progress.** A question for the human ends the turn red, at the top
+only; prose status gets missed. Risk travels with the change: a high-risk diff waits for a
+person however clerical the task, a flagged UI change ships as a draft, and undrafting is the
+human's act. Every brief re-verifies its task's premise before building, because in the first
+live run two of four tasks were already stale.
+
+**Teardown is reported, not assumed.** A worker closes when its output is taken, a dispatcher
+when its queue is empty and its last PR is merged, and the fleet reports what it removed *and*
+what it left. Silent cleanup is indistinguishable from forgetting.
+
+The long version, with the mechanics, the laws and what each run taught:
+[docs/METHOD.md](docs/METHOD.md). In this repo the mechanics are `skills/method/fleet` and
+`skills/method/workflow`, whose `GLOSSARY.md`, `EVENTS.md` and `LAWS.md` are the
+one-word-per-concept vocabulary the agents hold each other to.
+
+## What runs it
+
+Each part of the method needs one tool, and each tool is a role another tool can fill. The
+skills name the ones in the second column; the third says what has to be true of a substitute
+(see [Build your own](#build-your-own)).
+
+| Role | Shipped with | A substitute must |
+| --- | --- | --- |
+| **Harness**: the agent each lane runs | [pi](https://github.com/earendil-works/pi) (Claude Code untested) | read skills from a folder, take a prompt from a terminal, and expose its context usage |
+| **Multiplexer**: a terminal per lane that a script can start, name, send to and read | [herdr](https://github.com/herdrdev/herdr) with `hc` | name terminals, group them (spaces, tabs), and `send`/`read` by name; tmux or zellij with a small driver script does this |
+| **Worktrees**: one checkout per dispatcher | [worktrunk](https://github.com/max-sixty/worktrunk) (`wt`) | plain `git worktree` does the same; `wt` adds `--format json` for the new path |
+| **Forge**: PRs, merges, checks, issues | [gh](https://github.com/cli/cli) | `glab` or an API client with the same verbs |
+| **Task source**: where tasks and milestones live | GitHub issues, Linear (via its MCP server), or markdown files | any tracker with projects, milestones and tasks (`workflow` § 1c) |
+| **Timers**: heartbeats | `systemd --user` (`systemd-run`) | cron, launchd, or any scheduler that can type a line into a terminal |
+| **Remote link**: a URL the user opens from another device | [tailscale](https://github.com/tailscale/tailscale) (`tailscale serve`) | any tunnel or VPN that gives a local port an https URL |
+| **Installer and gate** | `git`, `python3` 3.11+ (`tomllib`), `jq` for the fleet scripts | |
+| Optional | `gum` for a nicer install prompt; `agent-browser` for screenshots; `claude` for `artifact-sync` | |
+
+Which skills need which: `fleet`, `workflow`, `review`, `done` and the `fleet-*` lane skills
+need the multiplexer and the fleet scripts (`workflow/bin/*`); `tailscale-serve`,
+`visual-walkthrough` and `fleet-prototype` need the remote link; `visual-screenshots` and
+`ui-pr-screenshots` need the forge; everything under `skills/engineering/` needs only a
+harness and git.
 
 ## Install
-
-What the method runs on. The installer needs only the first row; a fleet needs them all.
-
-| Tool | Used for |
-| --- | --- |
-| `git`, `python3` 3.11+ (`tomllib`) | the installer and the gate |
-| `jq` | the fleet scripts (`workflow/bin/*`) |
-| [pi](https://github.com/earendil-works/pi) | every lane is a pi session; `/fleet-status` is a pi extension |
-| [herdr-app](https://github.com/herdrdev/herdr) with `hc` | terminals for lanes, events between them, the sidebar |
-| [worktrunk](https://github.com/max-sixty/worktrunk) (`wt`) | one worktree per dispatcher |
-| `gh` | PRs, merges, GitHub issues as a task source |
-| `systemd --user` | heartbeat timers (`systemd-run`) |
-| `gum` (optional) | a nicer installer prompt |
-
-Linear as a task source needs the Linear MCP server in pi; a tailnet link for a walkthrough needs `tailscale`.
 
 ```
 git clone https://github.com/austin-karren/fleet-stack ~/fleet-stack
 ~/fleet-stack/install.sh
 ```
 
-One script. It shows what it will link, asks once, and links: every skill into `~/.agents/skills`
-(and `~/.claude/skills`), the pi extension into `~/.pi/agent/extensions`, `bin/` into
-`~/.agents/bin`, then your core pack and each project pack from the registry
-`~/.agents/projects.toml` (a template is written on the first run). Every entry is a symlink,
-so `git pull` is the update and `/reload` picks it up in pi. A real file at a destination is
-never replaced; links into these repos that no longer resolve are removed.
+One script, for every harness. It shows what it will link, asks once, and links every skill into
+`~/.agents/skills` (the shared skills folder most agent tools read), `bin/` into `~/.agents/bin`,
+then your core pack and each project pack from the registry `~/.agents/projects.toml` (a template
+is written on the first run). Every entry is a symlink, so `git pull` is the update. A real file
+at a destination is never replaced; links into these repos that no longer resolve are removed.
 
 ```
 ./install.sh --dry-run   # the plan, nothing changed
@@ -57,11 +115,32 @@ never replaced; links into these repos that no longer resolve are removed.
 ./install.sh --yes       # no prompt
 ```
 
-pi can also load it as a package: `pi install https://github.com/austin-karren/fleet-stack`. That
-gives pi the skills to read and `/fleet-status`; it links nothing into `~/.agents`, so the
-fleet scripts (`~/.agents/skills/workflow/bin/*`) and packs are not there. To run a fleet, clone
-and run `install.sh`. Do not do both, or each skill loads twice. Claude Code: `/plugin install fleet-stack@austin-karren`
-(validated, otherwise untested).
+### pi
+
+The installer also links `pi-extensions/fleet.ts` into `~/.pi/agent/extensions`, which gives pi
+`/fleet-status` and `/fleet-pack`; edits to any skill or the extension are picked up with
+`/reload`. A skill is invoked as `/skill:<name>`.
+
+Without the installer, pi can load fleet-stack as a package:
+`pi install https://github.com/austin-karren/fleet-stack`. That gives pi the skills and the two
+commands, and links nothing into `~/.agents`, so the fleet scripts and packs are not there. Good
+for reading the method or using the engineering skills; to run a fleet, use the installer. Do not
+do both, or each skill loads twice.
+
+### Claude Code (untested)
+
+The installer links `~/.claude/skills/<name>` to the same skills and `~/.claude/CLAUDE.md` to
+your core pack's `AGENTS.md`. A skill is invoked as `/<name>`. The repo also carries a
+`.claude-plugin/` manifest that `claude plugin validate .` accepts; the plugin install itself
+has not been exercised, and the fleet scripts assume pi's terminal behaviour (`pi-send.sh`,
+`pi-ready.sh`), so a Claude Code lane needs the [Build your own](#build-your-own) prompt to
+swap those.
+
+### Any other harness
+
+Point it at `~/.agents/skills` (the Agent Skills convention: one folder per skill holding a
+`SKILL.md`). The engineering skills work as is. The fleet skills assume the roles in [What runs
+it](#what-runs-it); replace the shipped tool for each role with yours.
 
 ## Packs
 
@@ -81,7 +160,8 @@ pack = "~/project-packs/my-repo-pack"           # by convention <repo>-pack
 (your replacement for a fleet-stack skill of that name, with an `UPSTREAM.md` that links to the
 original). `install.sh` links the core after fleet-stack: an overlay replaces, anything else with
 a fleet-stack name is skipped and reported. A fleet reads the core's README once per start as
-the user's standing preferences (`fleet` § 1). Template: [`examples/core-pack/`](examples/core-pack/).
+the user's standing preferences: the lane model, the review rule, the report shape (`fleet` § 1).
+Template: [`examples/core-pack/`](examples/core-pack/).
 
 **Project pack.** What a fleet needs to run one repo: `choices.md` (task source, stage, comms,
 sync, board, permanent lanes), `facts.md` (generated), `PROJECT.md`, and `skills/` for that
@@ -98,8 +178,9 @@ Paste these into your agent. Each one points at the script or template that does
 > Read `~/fleet-stack/README.md` § Packs. Copy `~/fleet-stack/examples/core-pack` to
 > `~/<name>-pack` (ask me for the name; it can be anything), `git init` it as a private repo,
 > then add to `~/.agents/projects.toml` a `[core]` table whose one key is
-> `pack = "~/<name>-pack"` (two lines, as in README § Packs). Ask me for my
-> global rules and write them into its `AGENTS.md` (follow the `writing-for-agents` skill). Run
+> `pack = "~/<name>-pack"` (two lines, as in README § Packs). Ask me for my global rules and
+> write them into its `AGENTS.md` (follow the `writing-for-agents` skill). Ask me which model
+> my lanes should run and record it under Preferences in its README. Run
 > `~/fleet-stack/install.sh --yes`, then `--check`, and show me the output.
 
 **Make a pack for this repo**
@@ -113,21 +194,73 @@ Paste these into your agent. Each one points at the script or template that does
 
 **Run a fleet**
 
-> `/skill:fleet <task ids…> --dispatcher workflow --auto` in the repo's main checkout.
+In the repo's main checkout, in your own session (it becomes the orchestrator):
+
+- pi: `/skill:fleet <task ids…> --dispatcher workflow --auto`
+- Claude Code: `/fleet <task ids…> --dispatcher workflow --auto`
+
+`--auto` lets workers drive; `--manual` keeps a human in the loop for prototyping and design.
+Leave it off and the skill classifies the batch and asks once.
 
 ## Add a skill
 
-Put it in `skills/method/` (the fleet method) or `skills/engineering/` (how code gets built),
-name the folder after its frontmatter `name`, add it to both manifests (`package.json`
-`pi.skills` and `.claude-plugin/plugin.json`), and run the gate and the installer:
+A skill is a folder holding a `SKILL.md` with `name` and `description` frontmatter. It goes in
+`skills/method/` (the fleet method) or `skills/engineering/` (how code gets built), named after
+its frontmatter `name`, listed in both manifests (`package.json` `pi.skills` and
+`.claude-plugin/plugin.json`), then through the gate and the installer:
 
 ```
 python3 scripts/check-plugin.py
 ./install.sh --yes
 ```
 
-`check-plugin.py` fails on a manifest that disagrees with the tree, a frontmatter pi cannot
-parse, and any leak: Slack ids, tailnet hosts, email addresses, and every word in
+`check-plugin.py` fails on a manifest that disagrees with the tree, a frontmatter the harness
+cannot parse, and any leak: Slack ids, tailnet hosts, email addresses, and every word in
 `~/.config/fleet-stack/leak-words` (company, product and teammate names live there, one regex
 per line, never in the repo). A skill that is true of one repo goes in that repo's pack; one
-that is true of you goes in your core pack.
+that is true of you goes in your core pack; only method ships here.
+
+**Write one for me**
+
+> Read `~/fleet-stack/README.md` § Add a skill and the `writing-for-agents` skill. I want a
+> skill that <what it does and when an agent should reach for it>. Ask me where it belongs:
+> fleet-stack `method/` or `engineering/` if it is true of any repo, my core pack if it is true
+> of me, this repo's pack if it is true of this repo. Write its `SKILL.md` (frontmatter `name`
+> matching the folder, a `description` that says when to use it, then the steps), add it to
+> both manifests if it is in fleet-stack, run `python3 ~/fleet-stack/scripts/check-plugin.py`
+> and `~/fleet-stack/install.sh --yes`, and show me the gate output and `ls -L
+> ~/.agents/skills/<name>`.
+
+## Build your own
+
+The method does not depend on the tools it ships with. Each role in [What runs
+it](#what-runs-it) is a seam: the skills touch the tool through a few scripts and spawn blocks,
+and a substitute that meets the row's contract drops in. If you already run a different
+harness, multiplexer, forge or tunnel, have your agent rebuild the method on them:
+
+> Read `~/fleet-stack/README.md` in full, then under `~/fleet-stack/skills/method/`:
+> `fleet/SKILL.md`, `workflow/SKILL.md`, `workflow/SPAWN.md`, `workflow/EVENTS.md`,
+> `workflow/GLOSSARY.md` and every script in `workflow/bin/`. These describe a method (the
+> orchestrator, dispatchers and workers; events as files; tokens; heartbeats; teardown) built on
+> the tools in README § What runs it. For each role in that table, ask me which tool I use:
+> harness, multiplexer, worktrees, forge, task source, timers, remote link. For every role
+> where my answer differs from the shipped tool, list each place the skills and scripts touch it
+> (the spawn blocks in SPAWN.md, `event.sh`'s send, `beat.sh`, `pi-ready.sh`, `pi-send.sh`,
+> `fleet-self.sh`, CONTEXT-METER's instrument, the timer units in SPAWN.md § Beats), then write
+> the replacement in my core pack as overlays (`skills/overlays/<name>/`, README § Packs) and
+> replacement scripts in its `bin/`, so fleet-stack itself stays untouched and `git pull` keeps
+> working. Keep the method's words (GLOSSARY.md) and the event grammar (EVENTS.md) exactly;
+> only the tool calls change. Before you write anything, show me the list of touch points per
+> role and the contract each replacement must meet, and wait for my go. After each replacement,
+> prove it: start one terminal, send it a prompt, read it back, and send one event through
+> `event.sh` into a scratch `$FLEET_DIR`, quoting the commands and exits.
+
+The roles that are hardest to swap are the multiplexer (the method needs to start a terminal by
+name, send to it and read it; `hc` does all three) and the harness (a lane must read skills from
+a folder and expose its context usage for CONTEXT-METER). Everything else is a one-script change.
+
+## Credits
+
+Thirty-two of the skills are Matt Pocock's ([mattpocock/skills](https://github.com/mattpocock/skills),
+MIT), pinned in `vendor/mattpocock/PIN` and updated with the `sync-mattpocock-skills` skill. The
+rest are the fleet method. Third-party notices: [THIRD-PARTY.md](THIRD-PARTY.md). License: MIT.
