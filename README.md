@@ -29,7 +29,7 @@ What the method runs on. The installer needs only the first row; a fleet needs t
 | Tool | Used for |
 | --- | --- |
 | `git`, `python3` 3.11+ (`tomllib`) | the installer and the gate |
-| `jq` | the pack and fleet scripts |
+| `jq` | the fleet scripts (`workflow/bin/*`) |
 | [pi](https://github.com/earendil-works/pi) | every lane is a pi session; `/fleet-status` is a pi extension |
 | [herdr-app](https://github.com/herdrdev/herdr) with `hc` | terminals for lanes, events between them, the sidebar |
 | [worktrunk](https://github.com/max-sixty/worktrunk) (`wt`) | one worktree per dispatcher |
