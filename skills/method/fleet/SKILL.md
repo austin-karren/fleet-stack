@@ -120,12 +120,12 @@ migration-slot holder gets the merge token first (LAW 1). Log every grant in `lo
 Drain `orchestrator/inbox/` on every wake; move handled files to `inbox/done/`.
 - **PR-READY** → merge token (§ 6). **MERGED** → the MERGED duties of `workflow/SKILL.md` § 1c
   (close the task, note the PR, read its milestone and relay `milestone <name>: complete` when
-  its last task closed) plus any testbook duty the pack adds; queue the next task to that
+  its last task closed) plus any MERGED step the pack's `comms` or `board` skill adds; queue the next task to that
   dispatcher; teardown when its queue is empty.
 - **BLOCKED** → supply the one thing, or go red.
 - **BLOCKED-PROMPT** → red at once; mark that child's tokens stuck in STATE.md.
 - **DECISION** → hold that dispatcher; run `/skill:grill-with-docs`; answer by prompt; log it.
-- **UI events** (PR-READY and DONE that carry screenshots; a WALK result) carry the PR's `## Screenshots` URL (plus any Linear or artifact link from the `ui-pr-screenshots` toolkit); report that link to the user, never a folder path. **ARTIFACT** `<id> <html path>` comes only for a feature-branch supplement (`ui-pr-screenshots`) → publish it, link it as an `Also:` line in the PR, DM per overlay.
+- **UI events** (PR-READY and DONE that carry screenshots; a WALK result) carry the PR's `## Screenshots` URL (plus any tracker or artifact link from the `ui-pr-screenshots` toolkit); report that link to the user, never a folder path. **ARTIFACT** `<id> <html path>` comes only for a feature-branch supplement (`ui-pr-screenshots`) → publish it, link it as an `Also:` line in the PR, DM per overlay.
 - **Manual-review links** (from the runner, or any lane when the user is walking): a localhost or tailnet URL for a stage or branch, or any link the user will open by hand → report the link to the user at once, as the link itself (localhost and tailscale both). Never a folder path. The runner reports the stage URL and commit when it switches a stage for a walk.
 - **DRAFT** → § 8. **HANDOFF** → CONTEXT-METER succession (SPAWN.md).
 Speak to the user only on events; a gate that needs the user ends the turn red, and red also pings the user through the channel the pack's `comms` skill names (none: the chat alone).
