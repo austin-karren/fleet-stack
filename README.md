@@ -24,6 +24,20 @@ are the fleet method. Third-party notices: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## Install
 
+What the method runs on. The installer needs only the first row; a fleet needs them all.
+
+| Tool | Used for |
+| --- | --- |
+| `git`, `python3` 3.11+ (`tomllib`), `jq` | the installer, the gate, the pack scripts |
+| [pi](https://github.com/earendil-works/pi) | every lane is a pi session; `/fleet-status` is a pi extension |
+| [herdr-app](https://github.com/herdrdev/herdr) with `hc` | terminals for lanes, events between them, the sidebar |
+| [worktrunk](https://github.com/max-sixty/worktrunk) (`wt`) | one worktree per dispatcher |
+| `gh` | PRs, merges, GitHub issues as a task source |
+| `systemd --user` | heartbeat timers (`systemd-run`) |
+| `gum` (optional) | a nicer installer prompt |
+
+Linear as a task source needs the Linear MCP server in pi; a tailnet link for a walkthrough needs `tailscale`.
+
 ```
 git clone https://github.com/austin-karren/fleet-stack ~/fleet-stack
 ~/fleet-stack/install.sh

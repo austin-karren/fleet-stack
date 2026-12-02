@@ -85,8 +85,10 @@ export default function (pi: ExtensionAPI) {
       const rows = rosterRows(dir);
       const inbox = openInbox(dir);
       const state = readOr(join(dir, "orchestrator", "STATE.md"), "(no STATE.md)").split("\n").slice(0, 6).join("\n");
+      // An ended fleet keeps its folder with an ARCHIVED marker (fleet skill § 10); say so up front.
+      const archived = readOr(join(dir, "ARCHIVED"), "").trim();
       const lines = [
-        `fleet: ${dir.split("/").pop()}`,
+        `fleet: ${dir.split("/").pop()}${archived ? ` (ARCHIVED ${archived})` : ""}`,
         `roster: ${rows.length} live row(s)`,
         ...rows.map((r) => `  ${r}`),
         `orchestrator inbox: ${inbox.length} unhandled`,
