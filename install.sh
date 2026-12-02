@@ -180,10 +180,12 @@ stale() {
 }
 # ~/.agents/bin used to be one link to a repo's bin; it is a directory of links now.
 bin_is_link() { [ -L "$HOME/.agents/bin" ]; }
-# A link destination that is a real file or directory is never overwritten.
+# A link destination that is a real file or directory is never overwritten. While ~/.agents/bin
+# is still the old single link, its entries resolve through it and are not real files here.
 blocked() {
   for row in "${PLAN[@]}"; do
     dst=${row%%$'\t'*}
+    bin_is_link && case "$dst" in "$HOME/.agents/bin/"*) continue ;; esac
     [ -e "$dst" ] && [ ! -L "$dst" ] && echo "$dst"
   done
 }
