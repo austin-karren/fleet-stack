@@ -44,9 +44,12 @@ terminal that is not this one, do not rewrite it: stop and ask the user which se
 fleet. Never take an orchestrator address silently. A `done` or `idle` status does not free it;
 only the user naming a successor does. When the user names this session, run § 9b. List `systemctl --user list-timers 'fleet-*'` and re-create every beat timer this fleet's lanes and heartbeat need that is missing (timers die on reboot; SPAWN.md § Beats).
 
-**Starting a new fleet.** Otherwise create the layout in SPAWN.md,
-copy `workflow/LAWS.md` → `LAWS.md` and `workflow/bin/event.sh` → `bin/event.sh`, write
-`orchestrator/NAME` (your agent name), `orchestrator/HC_ADDR` (your hc address, `$HC_TERMINAL_ID`), `ROSTER.md` (your own row) and `BRIEF-common.md`. Every
+**Starting a new fleet.** Otherwise create the layout in SPAWN.md: copy `workflow/LAWS.md` →
+`LAWS.md`, `workflow/BRIEF-common.md` → `BRIEF-common.md` (fill every `<...>`), and
+`workflow/bin/{event,handoff,fleet-self}.sh` → `bin/`; write `orchestrator/NAME` (your agent
+name, `<fleet-name>-orchestrator`), `orchestrator/HC_ADDR` (your hc address, `$HC_TERMINAL_ID`),
+`ROSTER.md` (your own row) and `orchestrator/STATE.md` (the lane model, from the core pack's
+README or pi's default; SPAWN.md § Agent: pi). Every
 fleet keeps its own folder; another fleet's lanes are known only through its ROSTER.md
 (SPAWN.md "Ownership check"). Export `FLEET_DIR` for yourself.
 
