@@ -21,6 +21,7 @@ disable-model-invocation: true
    - **Edited copy** (for example the `--out <path>` sentence in `handoff`): hand-merge the copy so it equals upstream plus the user's edit. Show him the merged file. Pass `--resolved <name>`, and the apply leaves that copy as you merged it.
    - **Overlay** (the core pack's `skills/overlays/<name>`, linked from `~/.agents/skills/<name>`, with `UPSTREAM.md`): read the new upstream files beside the overlay `SKILL.md`. Fix the overlay if upstream now covers or contradicts it. Pass `--resolved <name>`, and the apply updates the copy under the overlay.
 5. Run `sync --apply` with the flags from steps 3 and 4. It refuses to run while any conflict is unresolved. It bumps the pin only when it succeeds. Done when a second `sync` reports zero changed and zero conflicts.
+   - After applying, run `python3 scripts/check-plugin.py` (from the fleet-stack checkout) and re-neutralise any upstream text that trips the harness-word gate, keeping the edit in the promoted copy.
 6. New skills get `~/.agents/skills/<name>` and `~/.claude/skills/<name>` links from the apply. Check each one with `ls -L`.
 7. Show the user `git -C ~/fleet-stack status` and the diff. He commits.
 
