@@ -99,8 +99,11 @@ hourly DIGEST sent only on change.
 As tabs of the project's parent space (SPAWN.md § Utility workers), start the **runner worker**
 only when the pack's `stage:` is `shared-machine` (5-minute beat for its cap poll; sole git actor
 in the main checkout) and always the **sweep worker** (30-minute beat: CONTEXT-METER over every child, plan usage via `plan-usage.sh` (RED at 90%), blocked
-agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges). Add any utility
-worker the pack's `comms` or stage skills name. All utility workers except the runner are briefed as readers.
+agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges). When a child is over the line
+(`context-of.sh` above `compact_at`) and its `<lane>/COMPACTED` marker already exists, it has
+compacted once already: the sweep tells that lane to run `/skill:fleet-handoff` (pi-send.sh), so
+the second crossing becomes a handoff, not a second compaction (CONTEXT-METER § At the line).
+Add any utility worker the pack's `comms` or stage skills name. All utility workers except the runner are briefed as readers.
 
 ## 4a. Permanent lanes
 

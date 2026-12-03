@@ -189,8 +189,8 @@ pane shows blocked; prose status ends green and gets missed. Under a fleet, emit
 
 ### Context
 
-Measure every child per [`CONTEXT-METER.md`](CONTEXT-METER.md) on each inbound event; at 50
-percent compact once or hand off. Standalone, measure yourself.
+Measure every child per [`CONTEXT-METER.md`](CONTEXT-METER.md) on each inbound event; at the line
+(`compact_at:`) a child compacts once at a boundary and hands off on a second crossing. Standalone, measure yourself.
 
 **Heartbeat.** When your queue starts, create one systemd user timer (SPAWN.md § Beats,
 machine-local time), work hours only, every 30 min: `Mon..Fri 08..17:11,41`, sending
