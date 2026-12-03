@@ -12,6 +12,27 @@
 # --dry-run prints the commands it would run and changes nothing.
 set -euo pipefail
 
+# Detached worker mode (internal): steps 2 to 4 re-exec this script with a params file, in a
+# fresh session (setsid) so the old terminal's death does not abort them. See the dispatch below.
+if [ "${1:-}" = "--run-detached" ]; then
+  params=${2:?respawn: --run-detached needs a params file}
+  # shellcheck source=/dev/null
+  . "$params"
+  rm -f "$params"
+  sleep 2   # let the caller's tool call settle so the successor does not race the dying terminal
+  hc kill "$lane" >/dev/null 2>&1 || true
+  hc rm "$lane" >/dev/null 2>&1 || true
+  "${run_cmd[@]}"
+  "$ready" "$lane" 60
+  if [ "$kind" = dispatcher ] && [ -n "$disp_label" ]; then
+    herdr-app "do" space.rename --id "sp-$lane" --name "$disp_label" >/dev/null 2>&1 || true
+    herdr-app "do" tab.rename --id "tb-$lane" --name "$disp_label" >/dev/null 2>&1 || true
+  fi
+  hc send "$lane" "$prompt"
+  echo "respawn: succeeded $lane ($kind) from its hc record"
+  exit 0
+fi
+
 lane=""
 dry=
 for a in "$@"; do
@@ -24,6 +45,7 @@ done
 [ -n "$lane" ] || { echo "respawn: usage: respawn.sh <lane> [--dry-run]" >&2; exit 2; }
 
 here=$(dirname "$0")
+script=$(cd "$here" && pwd)/$(basename "$0")
 self="$here/fleet-self.sh"
 ready="$here/pi-ready.sh"
 [ -x "$self" ] || { echo "respawn: missing $self" >&2; exit 1; }
@@ -98,20 +120,21 @@ if [ -n "$dry" ]; then
   exit 0
 fi
 
-# Step 2: retire the old terminal.
-hc kill "$lane" >/dev/null 2>&1 || true
-hc rm "$lane" >/dev/null 2>&1 || true
-
-# Step 3: start the successor.
-"${run_cmd[@]}"
-"$ready" "$lane" 60
-
-# Rename space and tab for a dispatcher (SPAWN.md § Sidebar layout).
-if [ "$kind" = dispatcher ] && [ -n "$disp_label" ]; then
-  herdr-app "do" space.rename --id "sp-$lane" --name "$disp_label" >/dev/null 2>&1 || true
-  herdr-app "do" tab.rename --id "tb-$lane" --name "$disp_label" >/dev/null 2>&1 || true
-fi
-
-# Step 4: prompt the successor.
-hc send "$lane" "$prompt"
-echo "respawn: succeeded $lane ($kind) from its hc record"
+# Steps 2 to 4 run DETACHED. A lane runs respawn.sh on itself, so `hc kill <self>` would abort
+# the tool call running this script before `hc run` could start the successor (the same class of
+# bug that made event.sh detach its /compact). Serialise the resolved values to a params file and
+# re-exec in a fresh session that outlives the old terminal. This script returns at once.
+params=$(mktemp "${TMPDIR:-/tmp}/respawn-params.XXXXXX")
+log="${TMPDIR:-/tmp}/respawn-$lane.log"
+{
+  printf 'lane=%q\n' "$lane"
+  printf 'ready=%q\n' "$ready"
+  printf 'kind=%q\n' "$kind"
+  printf 'disp_label=%q\n' "$disp_label"
+  printf 'prompt=%q\n' "$prompt"
+  printf 'run_cmd=('
+  printf '%q ' "${run_cmd[@]}"
+  printf ')\n'
+} > "$params"
+setsid "$script" --run-detached "$params" > "$log" 2>&1 < /dev/null &
+echo "respawn: launched detached succession for $lane ($kind); progress in $log"
