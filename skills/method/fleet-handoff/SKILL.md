@@ -38,11 +38,14 @@ Your name is your hc terminal name; everything resolves from it.
    your parent. If a judgement section is missing or empty it exits 2 and writes nothing — fix
    the section and rerun.
 
-4. **Respawn yourself.** Run `$FLEET_DIR/bin/respawn.sh <you>`. It kills your old terminal and
-   starts a fresh pi under the same name, labels, cwd and argv (no `--session`), waits for it to
-   be idle, renames the space and tab when you are a dispatcher, and prompts the successor to
-   read your folder and continue. It refuses (exit 1) if HANDOFF.md is older than STATE.md, so
-   step 3 must have succeeded. Preview with `$FLEET_DIR/bin/respawn.sh <you> --dry-run` if unsure.
+4. **Respawn yourself.** Run `$FLEET_DIR/bin/respawn.sh <you>`. It returns at once and runs the
+   succession in a detached process (it must: killing your own terminal would otherwise abort
+   the tool call running the script before the successor starts). The detached part kills your
+   old terminal and starts a fresh pi under the same name, labels, cwd and argv (no `--session`),
+   waits for it to be idle, renames the space and tab when you are a dispatcher, and prompts the
+   successor to read your folder and continue; its progress is logged to the path respawn.sh
+   prints. It refuses (exit 1) if HANDOFF.md is older than STATE.md, so step 3 must have
+   succeeded. Preview with `$FLEET_DIR/bin/respawn.sh <you> --dry-run` if unsure.
 
 5. **Stop.** The successor is a different session; it takes over from `<your folder>/` (STATE.md,
    HANDOFF.md, the inbox). You do nothing further.
