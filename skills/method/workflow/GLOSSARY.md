@@ -48,9 +48,13 @@ The utility worker that executes the dev-runner ritual for whoever holds the **r
 _Avoid_: runner owner (the owner is the orchestrator or the user).
 
 ### Lane
-Any agent terminal a fleet spawned: a **dispatcher**, a **worker** or a utility tab. The word for
-the terminal and its folder when the kind does not matter (`d-<name>`, `w-<name>`).
-Start one standalone on pi with `pi -p --model <m> "<brief>"`.
+An agent run with its own context that returns a result (a fleet terminal is one kind): a
+**dispatcher**, a **worker** or a utility tab. The word for the run and its folder when the kind
+does not matter (`d-<name>`, `w-<name>`). Start one standalone on pi three ways:
+- one-shot: `pi -p --model <m> "<brief>" > out.md`
+- parallel one-shots: `pi -p … > a.md & pi -p … > b.md & wait`
+- one you do not wait for: an hc pi terminal (SPAWN § Worker) or `nohup pi -p … &`
+
 A harness with in-process subagents may use them for a *reader* lane only; a writer must have its own checkout.
 _Avoid_: agent (ambiguous with the model), pane, session.
 
