@@ -25,7 +25,7 @@ Infer the type from the target. If it is unclear, ask one question with the opti
 
 This skill routes; the checks live in other skills. Load the one for the type before you review:
 
-- **code** → the `code-review` skill (`~/.agents/skills/code-review`). It runs the two axes, Standards and Spec, in parallel sub-agents; `fleet-review` step 2 says how a lane uses them.
+- **code** → the `code-review` skill (`~/.agents/skills/code-review`). It runs the two axes, Standards and Spec, in parallel lanes; `fleet-review` step 2 says how a lane uses them.
 - **skills, walkthrough, audit, planning** → the checks in the table above, applied by `fleet-review` in a lane.
 
 In a lane, `fleet-review` owns the packet format and `code-review` owns the axes.

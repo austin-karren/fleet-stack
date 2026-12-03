@@ -161,7 +161,7 @@ herdr-app do tab.rename --id "tb-$name" --name "$name"
 ~/.agents/skills/workflow/bin/pi-ready.sh "$name" 60 && hc send "$name" "$(cat "$wdir/BRIEF.md")"
 ```
 The worker model is the lane's, or the cheaper worker model the core pack's README names for
-mechanical work ("Worker model", optional). pi has no subagents: a worker is always an hc pi terminal, and a one-shot task with no
+mechanical work ("Worker model", optional). pi has no in-process delegation: a worker is always an hc pi terminal, and a one-shot task with no
 follow-up can run headless as `pi -p --model "$model" --thinking low "<prompt>"`.
 Briefs are files; long prompts do not survive shell quoting, and inline backticks run
 substitution. The brief's final line is the delivery command, written out with the

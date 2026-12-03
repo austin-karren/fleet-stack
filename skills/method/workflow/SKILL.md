@@ -129,7 +129,7 @@ Every task goes to a **build worker** holding the write token, loading the `impl
 brief: the `tdd` skill at pre-agreed seams → typecheck and per-file tests continuously, full suite once
 under the test lock → the `code-review` skill → commit → push. Reviewer workers pin a SHA on the pushed
 head. Spawn shapes: [`SPAWN.md`](SPAWN.md). Inside herdr, workers are tabs (hc pi terminals). pi has no
-subagents, so outside herdr a worker is a headless `pi -p --model "$model" --thinking low "<brief>"` (`$model` as in SPAWN.md § Agent: pi), one at a time, while you hold the write token yourself.
+in-process delegation, so outside herdr a worker is a headless `pi -p --model "$model" --thinking low "<brief>"` (`$model` as in SPAWN.md § Agent: pi), one at a time, while you hold the write token yourself.
 
 **Every brief starts with premise re-verification** — the task's claims against current main
 (does the bug still reproduce? does the file exist? did another merge move the ground?) —
