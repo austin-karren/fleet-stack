@@ -69,6 +69,37 @@ def leak_errors():
     return errors
 
 
+# Harness-word gate. The promoted skills are harness-neutral: they must not name a specific
+# harness's delegation mechanism. The only mapping between the method's roles and a concrete
+# harness lives in two documented spots (README § What runs it, the GLOSSARY § Lane entry) plus
+# the Claude Code README subsection; none of those are under skills/**, except the GLOSSARY
+# lines allowlisted below. Everything else under skills/** uses the neutral "lane" vocabulary.
+HARNESS_WORDS = re.compile(r"Skill tool|sub-?agent|background agent|Agent tool|Task tool|Agent-tool", re.I)
+# Explicit allowlist of (path, line-substring) pairs: a hit on that line in that file is fine.
+# Kept small and literal. The GLOSSARY § Lane entry maps a lane to a harness with in-process
+# subagents; the Worker § Avoid line teaches "sub-agent" as a word to avoid.
+HARNESS_WORD_ALLOW = [
+    ("skills/method/workflow/GLOSSARY.md", "_Avoid_: sub-agent, sub-space"),
+    ("skills/method/workflow/GLOSSARY.md", "A harness with in-process subagents"),
+]
+
+
+def harness_word_errors():
+    errors = []
+    for path in sorted(glob.glob("skills/**/*.md", recursive=True)):
+        try:
+            text = open(path, encoding="utf-8").read()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            if not HARNESS_WORDS.search(line):
+                continue
+            if any(path == ap and sub in line for ap, sub in HARNESS_WORD_ALLOW):
+                continue
+            errors.append(f"{path}:{i}: harness word (use neutral 'lane'): {line.strip()}")
+    return errors
+
+
 def frontmatter_errors(paths):
     """Every SKILL.md must open with a YAML block pi can parse.
 
@@ -155,6 +186,7 @@ def main():
             errors.append(f"promoted skill {n} names {m}, which is not promoted")
 
     errors.extend(leak_errors())
+    errors.extend(harness_word_errors())
     errors.extend(frontmatter_errors(
         [f"skills/{b}/{n}/SKILL.md" for n, b in skills.items()]
     ))
