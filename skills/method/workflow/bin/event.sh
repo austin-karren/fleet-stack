@@ -43,28 +43,30 @@ target=$parent
 [ "$pdir" = "$FLEET_DIR/orchestrator" ] && target=$(cat "$FLEET_DIR/orchestrator/HC_ADDR" 2>/dev/null || echo "$parent")
 
 # Compact once at a boundary. After a boundary verb is sent successfully, if the sender's
-# (the child's) STATE.md says compacted: false and its context is over the line, send it one
-# /compact and flip the flag. A second crossing with compacted: true sends nothing (the handoff
-# case; the sweep reports it). This must never block the event or change the exit code.
+# (the child's) STATE.md says compacted: false and its context is over the line, launch a
+# DETACHED idle-waiter that sends one /compact and flips the flag. It must be detached, never
+# inline: a /compact sent to a busy pi lane aborts its running tool call, and event.sh runs
+# inside the sender's own tool call, so a synchronous self-send would kill event.sh mid-run.
+# The waiter (compact-wait.sh) does the polling, the send, and the flag write; event.sh returns
+# at once, never blocking, never changing its exit code. A second crossing with compacted: true
+# never reaches the waiter (the handoff case; the sweep reports it).
 maybe_compact() {
   case "$first" in
     PR-READY|PR-READY\ *|PR-READY:*|MERGED|MERGED\ *|MERGED:*|NOTE|NOTE\ *|NOTE:*|WALK|WALK\ *|WALK:*|DONE|DONE\ *|DONE:*) ;;
     *) return 0 ;;   # Non-boundary verb (e.g. BLOCKED): nothing to do.
   esac
-  local state="$cdir/STATE.md" bin ctx line
+  local state="$cdir/STATE.md" dir bin waiter ctx line
   [ -w "$state" ] || return 0
   grep -qiE '^[[:space:]]*compacted:[[:space:]]*false[[:space:]]*$' "$state" || return 0
-  bin=$(dirname "$0")/context-of.sh
-  [ -x "$bin" ] || return 0
+  dir=$(dirname "$0"); bin="$dir/context-of.sh"; waiter="$dir/compact-wait.sh"
+  [ -x "$bin" ] && [ -x "$waiter" ] || return 0
   ctx=$("$bin" "$child" 2>/dev/null) || return 0   # unknown context: do nothing
   # The line: compact_at: cached in orchestrator/STATE.md; default 150000 if absent.
   line=$(grep -m1 -iE '^[[:space:]]*compact_at:[[:space:]]*[0-9]+' "$FLEET_DIR/orchestrator/STATE.md" 2>/dev/null | grep -oE '[0-9]+' | head -1)
   [ -n "$line" ] || line=150000
   [ "$ctx" -gt "$line" ] 2>/dev/null || return 0
-  "$(dirname "$0")/pi-send.sh" "$child" /compact >/dev/null 2>&1 || return 0
-  # Flip compacted: false -> true in place, preserving the rest of the line's text.
-  local tmp; tmp=$(mktemp "$cdir/.STATE.XXXXXX" 2>/dev/null) || return 0
-  sed -E 's/^([[:space:]]*compacted:[[:space:]]*)false([[:space:]]*)$/\1true\2/I' "$state" > "$tmp" && mv "$tmp" "$state" || rm -f "$tmp"
+  # Detach the waiter: it outlives event.sh and sends /compact only once the lane is idle.
+  setsid "$waiter" "$child" "$state" >/dev/null 2>&1 < /dev/null &
   return 0
 }
 
