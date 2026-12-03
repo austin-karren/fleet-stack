@@ -48,9 +48,14 @@ migration numbers merge-order positions, the runner token hands one shared dev s
 dispatcher at a time, and a `mkdir` lock keeps full test suites to one per machine.
 
 **State lives in files, so any agent is disposable.** `~/.claude/fleets/<name>/` holds the laws,
-briefs, tokens, inboxes, state and logs. A dispatcher at half its context writes a handoff and a
+briefs, tokens, inboxes, state and logs. A dispatcher at its context line writes a handoff and a
 successor resumes from the folder under the same name; nothing re-points. Parents measure a
-child's context from outside, because children cannot read their own meter reliably.
+child's context from outside, because children cannot read their own meter reliably. This costs
+tokens: the method trades them for parallelism — many agents each carrying their full context
+every turn — and for state that survives a dead agent, since the files are written whether or
+not the agent lives. The fleet spends less of it by compacting a lane once from those files when
+it crosses a token line at a task boundary, and handing off to a fresh session rather than
+compacting a second time, because pi's summaries are iterative and drift the more they repeat.
 
 **Heartbeats, not watchers.** Background watchers expire and prompts get lost, so every level
 keeps a timer: the orchestrator drains its inbox and sweeps every open PR on a beat, each

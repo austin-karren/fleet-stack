@@ -217,6 +217,13 @@ Teardown stops the lane's unit: `systemctl --user stop fleet-<fleet>-<name>.time
    `pi-ready.sh`, rename its space and tab to `dispatchers/<d>/LABEL` and check it, then prompt "Read `$FLEET_DIR/<kind-path>/` (STATE.md, HANDOFF.md) and continue."
 4. Token files name the stable name, so nothing is rewritten; workers keep talking to `<name>`;
    the event retry covers the seconds the name is unbound.
+
+Steps 2 to 4 are a script: `$FLEET_DIR/bin/respawn.sh <lane>` (`workflow/bin/respawn.sh`) does
+them for any lane kind from the lane's hc record alone (argv, labels, cwd, name), refusing when
+`fleet-self.sh` rejects the terminal, when `HANDOFF.md` is older than `STATE.md`, or when the
+lane is the orchestrator. The lane runs it on itself from `/skill:fleet-handoff` after step 1;
+`--dry-run` prints the commands without changing anything. An orchestrator is the exception: a
+person names its successor (`fleet` § 9b), and `respawn.sh` refuses it.
 A dispatcher successor inherits its workers untouched. pi has no permission prompts; a pi child is blocked when its pane shows an extension dialog (it cannot be
 prompted: emit BLOCKED-PROMPT to the user), or when it ends its turn (status `done`) on a
 question instead of an event (answer it by prompt).

@@ -173,11 +173,16 @@ Batch per recipient. Routing tables come from the pack's `comms` skill. Read bac
 
 ## 9. Police context
 
-Every dispatcher and utility worker per CONTEXT-METER, on each of their events; at 50 percent,
-compact once or hand off (SPAWN.md succession). A lane hands off itself: it runs `bin/handoff.sh`, which
-writes its own `dispatchers/<d>/HANDOFF.md`. You measure yourself the same way; at 50 percent write
+Every dispatcher and utility worker per CONTEXT-METER, on each of their events. At the line
+(`compact_at:`, default 150000), `bin/event.sh` compacts the sender once automatically after a
+boundary verb; a second crossing is a handoff, never a second compaction (pi's summaries are
+iterative and drift). A lane hands itself off: it runs `/skill:fleet-handoff`, which writes its
+judgement, records its own `dispatchers/<d>/HANDOFF.md` through `bin/handoff.sh`, and respawns
+itself with `bin/respawn.sh`. You do not respawn it; you only watch for the HANDOFF event and
+wait for the successor to come idle. You measure yourself the same way; at the line write
 `orchestrator/HANDOFF.md` yourself and tell the user a successor is needed — a fresh
-`/skill:fleet --name <fleet-name>` resumes from `$FLEET_DIR`.
+`/skill:fleet --name <fleet-name>` resumes from `$FLEET_DIR` (§ 9b; `respawn.sh` refuses the
+orchestrator).
 
 ## 9a. Judge the router
 

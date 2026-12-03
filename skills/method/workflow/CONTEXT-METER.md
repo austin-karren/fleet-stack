@@ -57,16 +57,33 @@ with another provider `plan-usage.sh` exits 1, the sweep records "plan: unknown"
   instrument, step 1), `pi-ready.sh`, then the resume prompt. Beat timers live outside the lane and survive the relaunch. The
   switch keeps the agent's context; nothing is respawned. Tokens stay with their holders.
 
-## At 50 percent or more
+## At the line
 
-A fresh turn carries a fixed overhead (system prompt, tools, skills) that can reach 100k tokens. On a
-200k-window model that is a 50 percent floor, so for those the trigger is **80 percent**; the 50 percent
-trigger applies to 1M-window agents.
+The line is the `compact_at:` value the core pack's README `## Preferences` names (default
+150000 tokens), cached once per fleet into `orchestrator/STATE.md`. A fresh turn carries a fixed
+overhead (system prompt, tools, skills) that can reach 100k tokens, so the line is a token
+count, not a percentage: on a 1M window 150k is early, on a 200k window it is most of the
+budget. Set a lower `compact_at:` for a fleet of 200k-window lanes.
 
+Context crosses the line at a **boundary event** — a verb that ends a unit of work (`MERGED`,
+`PR-READY`, `NOTE`, `WALK`, `DONE`). `bin/event.sh` does this automatically after it sends such
+a verb, reading the lane's context with `bin/context-of.sh`:
 
-- **Compact once** when the child is mid-task or a handoff would be lossy: send `/compact` (pi-send.sh)
-  (it runs at the child's next idle) and set `compacted: true` in its STATE.md. A second time
-  at the threshold means handoff.
-- **Handoff** otherwise: the succession sequence in [`SPAWN.md`](SPAWN.md).
+- **First crossing — compact once.** The lane's STATE.md says `compacted: false` and its context
+  is over the line: event.sh launches a detached idle-waiter (`bin/compact-wait.sh`). A `/compact`
+  sent to a busy pi lane **aborts its running tool call** — it does not wait for idle — and
+  event.sh runs inside the sender's own tool call, so it must not send inline. The waiter polls
+  until the lane is no longer `working`, sends one `/compact` (pi-send.sh), and sets
+  `compacted: true` only after a real CompactionEntry lands in the session file (a compact can
+  fail with "Nothing to compact", and the flag must not be written on a failed compact). The
+  `fleet-compact` extension makes that `/compact` summarise from the lane's files, not its
+  transcript.
+- **Second crossing — hand off, never compact again.** STATE.md already says `compacted: true`:
+  event.sh sends nothing. A second compaction would summarise the first summary, and pi's
+  summaries are iterative — each pass rewrites the previous one and the lane's beliefs drift
+  invisibly (pi `docs/compaction.md` § "repeated compactions"). A fresh session from files is
+  lossy only in what the method failed to write down, which is visible. So the second crossing
+  is a handoff: the sweep's beat reports it, and the lane runs `/skill:fleet-handoff`, which
+  writes its judgement, records HANDOFF.md, and respawns itself (`SPAWN.md` § Succession).
 - A child stuck on a dialog it cannot answer (a pi extension dialog) cannot be prompted at all:
   BLOCKED-PROMPT to the user.
