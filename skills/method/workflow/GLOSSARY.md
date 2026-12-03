@@ -50,6 +50,8 @@ _Avoid_: runner owner (the owner is the orchestrator or the user).
 ### Lane
 Any agent terminal a fleet spawned: a **dispatcher**, a **worker** or a utility tab. The word for
 the terminal and its folder when the kind does not matter (`d-<name>`, `w-<name>`).
+Start one standalone on pi with `pi -p --model <m> "<brief>"`.
+A harness with in-process subagents may use them for a *reader* lane only; a writer must have its own checkout.
 _Avoid_: agent (ambiguous with the model), pane, session.
 
 ### Sub-orchestrator
