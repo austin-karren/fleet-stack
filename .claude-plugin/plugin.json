@@ -16,6 +16,7 @@
     "./skills/method/fleet-prototype",
     "./skills/method/fleet-review",
     "./skills/method/fleet",
+      "./skills/method/fleet-handoff",
     "./skills/method/handoff",
     "./skills/method/herdr",
     "./skills/method/implement",
