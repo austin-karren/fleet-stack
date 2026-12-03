@@ -53,6 +53,8 @@ target=$parent
 # "Has not compacted yet" is the ABSENCE of the <lane>/COMPACTED marker, a file the lane never
 # rewrites (an in-STATE.md flag resets to false on the lane's next rewrite and earns a second
 # compaction). STATE.md's `compacted:` flag is still honoured for a lane whose human set it.
+# Two boundary events a second apart would otherwise start two waiters and send two /compact, so
+# a per-lane mkdir lock (atomic) admits only the first; compact-wait.sh removes it on exit.
 maybe_compact() {
   case "$first" in
     PR-READY|PR-READY\ *|PR-READY:*|MERGED|MERGED\ *|MERGED:*|NOTE|NOTE\ *|NOTE:*|WALK|WALK\ *|WALK:*|DONE|DONE\ *|DONE:*) ;;
@@ -70,6 +72,8 @@ maybe_compact() {
   line=$(grep -m1 -iE '^[[:space:]]*compact_at:[[:space:]]*[0-9]+' "$FLEET_DIR/orchestrator/STATE.md" 2>/dev/null | grep -oE '[0-9]+' | head -1)
   [ -n "$line" ] || line=150000
   [ "$ctx" -gt "$line" ] 2>/dev/null || return 0
+  # One waiter per lane: mkdir is atomic, so a concurrent second boundary loses the race here.
+  mkdir "$cdir/.compact-lock" 2>/dev/null || return 0
   # Detach the waiter: it outlives event.sh and sends /compact only once the lane is idle.
   setsid "$waiter" "$child" "$cdir" >/dev/null 2>&1 < /dev/null &
   return 0

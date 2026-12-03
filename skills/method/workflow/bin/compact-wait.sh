@@ -16,6 +16,9 @@ set -euo pipefail
 lane=${1:?usage: compact-wait.sh <lane> <lane-dir>}
 dir=${2:?usage: compact-wait.sh <lane> <lane-dir>}
 marker="$dir/COMPACTED"
+# event.sh took `<lane-dir>/.compact-lock` (mkdir, atomic) to admit one waiter per lane; release
+# it however this waiter exits, so a later boundary can start a fresh waiter if needed.
+trap 'rmdir "$dir/.compact-lock" 2>/dev/null || true' EXIT
 here=$(dirname "$0")
 send="$here/pi-send.sh"
 [ -x "$send" ] || exit 0
