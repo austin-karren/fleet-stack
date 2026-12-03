@@ -63,11 +63,18 @@ while IFS= read -r line; do
 done < <("$self" "$lane")
 [ -n "$FLEET_DIR" ] && [ "$got" = "$lane" ] || { echo "respawn: fleet-self rejected $lane" >&2; exit 1; }
 
+# Refusals. Outside dry-run each exits 1 with one reason; in dry-run they become "would-refuse"
+# lines so the spawn block still previews. The folder and hc-record refusals below are hard even
+# in dry-run: without them there is no block to print.
+would_refuse=()
+refuse() {  # refuse <reason>
+  if [ -n "$dry" ]; then would_refuse+=("$1"); else echo "respawn: $1" >&2; exit 1; fi
+}
+
 # The orchestrator is succeeded by a person (fleet § 9b), never here.
 orch_name=$(cat "$FLEET_DIR/orchestrator/NAME" 2>/dev/null || true)
 if [ "$lane" = "$orch_name" ] || [ "$lane" = "orchestrator" ]; then
-  echo "respawn: $lane is the orchestrator; a person names its successor (fleet § 9b)" >&2
-  exit 1
+  refuse "$lane is the orchestrator; a person names its successor (fleet § 9b)"
 fi
 
 # The lane folder: a dispatcher or a worker.
@@ -80,10 +87,10 @@ fi
 [ -n "$dir" ] && [ -d "$dir" ] || { echo "respawn: no lane folder for $lane under $FLEET_DIR" >&2; exit 1; }
 
 # HANDOFF.md must be newer than STATE.md: the lane must have written its handoff before succession.
-[ -f "$dir/HANDOFF.md" ] || { echo "respawn: no HANDOFF.md in $dir (the lane must hand off first)" >&2; exit 1; }
-if [ "$dir/STATE.md" -nt "$dir/HANDOFF.md" ]; then
-  echo "respawn: HANDOFF.md is older than STATE.md in $dir (stale handoff)" >&2
-  exit 1
+if [ ! -f "$dir/HANDOFF.md" ]; then
+  refuse "no HANDOFF.md in $dir (the lane must hand off first)"
+elif [ "$dir/STATE.md" -nt "$dir/HANDOFF.md" ]; then
+  refuse "HANDOFF.md is older than STATE.md in $dir (stale handoff)"
 fi
 
 # The old terminal's record: argv, labels, cwd. Rebuild the same shape, a fresh pi (no --session).
@@ -110,13 +117,15 @@ run_cmd+=("${label_args[@]}" -- "${argv[@]}")
 
 if [ -n "$dry" ]; then
   echo "# respawn --dry-run for $lane ($kind)"
+  for r in ${would_refuse[@]+"${would_refuse[@]}"}; do echo "would-refuse: $r"; done
   echo "hc kill $lane"
   echo "hc rm $lane"
   printf '%q ' "${run_cmd[@]}"; echo
   echo "$ready $lane 60"
+  # Rename only a dispatcher that has a LABEL (a utility in dispatchers/<name> has none).
   if [ "$kind" = dispatcher ] && [ -n "$disp_label" ]; then
-    echo "herdr-app do space.rename --id sp-$lane --name $disp_label"
-    echo "herdr-app do tab.rename --id tb-$lane --name $disp_label"
+    printf 'herdr-app do space.rename --id sp-%s --name %q\n' "$lane" "$disp_label"
+    printf 'herdr-app do tab.rename --id tb-%s --name %q\n' "$lane" "$disp_label"
   fi
   echo "hc send $lane <resume prompt>: $prompt"
   exit 0
