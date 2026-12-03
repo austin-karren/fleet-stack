@@ -13,7 +13,8 @@
   },
   "pi": {
     "extensions": [
-      "./pi-extensions/fleet.ts"
+      "./pi-extensions/fleet.ts",
+      "./pi-extensions/fleet-compact.ts"
     ],
     "skills": [
       "./skills/method/artifact-sync",
