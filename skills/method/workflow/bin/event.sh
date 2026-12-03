@@ -57,7 +57,9 @@ maybe_compact() {
   esac
   local state="$cdir/STATE.md" dir bin waiter ctx line
   [ -w "$state" ] || return 0
-  grep -qiE '^[[:space:]]*compacted:[[:space:]]*false[[:space:]]*$' "$state" || return 0
+  # Match the flag anywhere on a line: live STATE.md writes `- compacted: false` and
+  # `...; compacted: false`, not only a bare whole line.
+  grep -qiE 'compacted:[[:space:]]*false' "$state" || return 0
   dir=$(dirname "$0"); bin="$dir/context-of.sh"; waiter="$dir/compact-wait.sh"
   [ -x "$bin" ] && [ -x "$waiter" ] || return 0
   ctx=$("$bin" "$child" 2>/dev/null) || return 0   # unknown context: do nothing

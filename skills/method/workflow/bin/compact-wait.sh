@@ -60,7 +60,7 @@ while [ "$SECONDS" -lt "$cend" ]; do
       # Flip compacted: false -> true in place, preserving the rest of the line's text.
       if [ -w "$state" ]; then
         tmp=$(mktemp "$(dirname "$state")/.STATE.XXXXXX" 2>/dev/null) || exit 0
-        if sed -E 's/^([[:space:]]*compacted:[[:space:]]*)false([[:space:]]*)$/\1true\2/I' "$state" > "$tmp"; then
+        if sed -E 's/(compacted:[[:space:]]*)false/\1true/Ig' "$state" > "$tmp"; then
           mv "$tmp" "$state"
         else
           rm -f "$tmp"
