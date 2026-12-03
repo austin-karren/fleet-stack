@@ -27,9 +27,13 @@ are invoked as `/skill:<name>`, never `/<name>`.
 $FLEET_DIR/                       ~/.claude/fleets/<fleet-name>/
   LAWS.md                         copy of workflow/LAWS.md + per-run rulings appended
   BRIEF-common.md                 what every brief shares
-  bin/event.sh                    copy of workflow/bin/event.sh
+  bin/event.sh                    copy of workflow/bin/event.sh (also compacts a lane at a boundary)
   bin/handoff.sh                  copy of workflow/bin/handoff.sh (a lane's own HANDOFF)
   bin/fleet-self.sh               copy of workflow/bin/fleet-self.sh (fleet identity from the hc terminal)
+  bin/context-of.sh               copy of workflow/bin/context-of.sh (a lane's context tokens; event.sh + sweep)
+  bin/compact-wait.sh             copy of workflow/bin/compact-wait.sh (detached idle-waiter event.sh launches)
+  bin/respawn.sh                  copy of workflow/bin/respawn.sh (a lane succeeds itself; fleet-handoff calls it)
+  bin/pi-ready.sh bin/pi-send.sh  copies of workflow/bin/ (respawn.sh and event.sh call these)
   tokens/<token>                  "<holder> <purpose> <ISO>"; standalone: ~/.claude/fleets/standalone-<YYYY-MM-DD>/tokens/
   ROSTER.md                       every live agent this fleet owns (see ROSTER contract)
   orchestrator/NAME HC_ADDR STATE.md HANDOFF.md log.md inbox/ inbox/done/

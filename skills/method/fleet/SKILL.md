@@ -51,7 +51,10 @@ only the user naming a successor does. When the user names this session, run § 
 
 **Starting a new fleet.** Otherwise create the layout in SPAWN.md: copy `workflow/LAWS.md` →
 `LAWS.md`, `workflow/BRIEF-common.md` → `BRIEF-common.md` (fill every `<...>`), and
-`workflow/bin/{event,handoff,fleet-self}.sh` → `bin/`; write `orchestrator/NAME` (your agent
+`workflow/bin/{event,handoff,fleet-self,context-of,compact-wait,respawn,pi-ready,pi-send}.sh` →
+`bin/` (event.sh finds `context-of.sh` and `compact-wait.sh` beside itself, and `fleet-handoff`
+calls `bin/respawn.sh`, so an incomplete copy makes compact-once no-op and the handoff fail);
+write `orchestrator/NAME` (your agent
 name, `<fleet-name>-orchestrator`), `orchestrator/HC_ADDR` (your hc address, `$HC_TERMINAL_ID`),
 `ROSTER.md` (your own row) and `orchestrator/STATE.md` (the lane model, from the core pack's
 README or pi's default; SPAWN.md § Agent: pi). Every
