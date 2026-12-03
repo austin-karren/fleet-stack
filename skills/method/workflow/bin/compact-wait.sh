@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
-# compact-wait.sh <lane> <state-file> — detached idle-waiter for the compact-once boundary.
+# compact-wait.sh <lane> <lane-dir> — detached idle-waiter for the compact-once boundary.
 # event.sh launches this in the background and returns at once; it never runs inline, because a
 # `/compact` sent to a BUSY pi lane ABORTS its running tool call (it does not wait for idle), and
 # event.sh runs inside the sender's own tool call — a synchronous self-send would kill event.sh
 # mid-run and the lane would lose its STATE.md rewrite and its next step.
 #
-# So: poll until the lane is no longer `working`, send one `/compact`, and set `compacted: true`
-# in its STATE.md ONLY after a new CompactionEntry actually lands in its session file. A compact
-# can fail ("Nothing to compact"), and the flag must never be written on a failed compact.
+# So: poll until the lane is no longer `working`, send one `/compact`, and record the compaction
+# ONLY after a new CompactionEntry actually lands in its session file. A compact can fail
+# ("Nothing to compact"), and nothing must be recorded on a failed compact.
+#
+# The record is a marker FILE, `<lane-dir>/COMPACTED`, not a flag inside STATE.md: the lane
+# rewrites STATE.md every turn and would reset an in-file flag to false, earning a second
+# /compact (the drift the design forbids). A sibling file the lane never rewrites survives.
 set -euo pipefail
-lane=${1:?usage: compact-wait.sh <lane> <state-file>}
-state=${2:?usage: compact-wait.sh <lane> <state-file>}
+lane=${1:?usage: compact-wait.sh <lane> <lane-dir>}
+dir=${2:?usage: compact-wait.sh <lane> <lane-dir>}
+marker="$dir/COMPACTED"
 here=$(dirname "$0")
 send="$here/pi-send.sh"
 [ -x "$send" ] || exit 0
@@ -57,20 +62,13 @@ while [ "$SECONDS" -lt "$cend" ]; do
   if [ -n "$file" ]; then
     after=$(compaction_count "$file")
     if [ "$after" -gt "$before" ]; then
-      # Flip compacted: false -> true in place, preserving the rest of the line's text.
-      if [ -w "$state" ]; then
-        tmp=$(mktemp "$(dirname "$state")/.STATE.XXXXXX" 2>/dev/null) || exit 0
-        if sed -E 's/(compacted:[[:space:]]*)false/\1true/Ig' "$state" > "$tmp"; then
-          mv "$tmp" "$state"
-        else
-          rm -f "$tmp"
-        fi
-      fi
+      # Record the compaction in a sibling marker the lane never rewrites.
+      printf 'compacted %s tokens-before=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${before:-?}" > "$marker" 2>/dev/null || true
       exit 0
     fi
   fi
   sleep 3
 done
-# No new CompactionEntry within the window: the compact failed. Leave compacted: false so the
-# next boundary retries. (At 150k this does not happen; it is the "Nothing to compact" guard.)
+# No new CompactionEntry within the window: the compact failed. Write no marker so the next
+# boundary retries. (At 150k this does not happen; it is the "Nothing to compact" guard.)
 exit 0

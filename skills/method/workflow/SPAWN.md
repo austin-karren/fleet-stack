@@ -56,11 +56,18 @@ match in any fleet means an orphan: put it on the user's board, never adopt it s
 received; the crash-resume source. It is the present picture, rewritten in place, never
 appended to. Dispatcher: space id, worktree path, current branch,
 current issue + PR + PR state, queue remaining, worker roster (name, tab id, role, own-worktree
-path), tokens held, last event sent + ack, `compacted: true|false`. Orchestrator: fleet name,
+path), tokens held, last event sent + ack. Orchestrator: fleet name,
 permission mode, dispatcher roster (name, space id, model), utility roster, tokens and
 holders, queue, parked PRs. `log.md` holds history; grants and orders the parent sent are
 logged there. A HANDOFF.md lives only inside `$FLEET_DIR`; a successor resumes from the
 folder (ROSTER.md, STATE.md, HANDOFF.md, the inbox), never from a file elsewhere.
+
+The once-per-lane compaction state is NOT in STATE.md: the lane rewrites STATE.md every turn and
+would reset an in-file flag, earning a second compaction. It is a sibling marker file,
+`<lane-dir>/COMPACTED`, written by `bin/compact-wait.sh` after a real CompactionEntry and never
+by the lane. `bin/event.sh` compacts a lane only when that marker is absent (it still honours an
+explicit `compacted: true` a human wrote in STATE.md). A successor deletes `COMPACTED` when it
+takes over, so the fresh session can compact once in its own right.
 
 **Inbox** — `bin/event.sh` writes `inbox/<ISO>-<child>.md` and prompts `EVENT <filename>` +
 the five lines. The parent drains `inbox/` on every wake and moves handled files to

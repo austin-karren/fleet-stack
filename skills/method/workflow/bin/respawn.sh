@@ -22,6 +22,8 @@ if [ "${1:-}" = "--run-detached" ]; then
   sleep 2   # let the caller's tool call settle so the successor does not race the dying terminal
   hc kill "$lane" >/dev/null 2>&1 || true
   hc rm "$lane" >/dev/null 2>&1 || true
+  # The successor is a fresh session; clear the compaction marker so it can compact once itself.
+  [ -n "${dir:-}" ] && rm -f "$dir/COMPACTED"
   "${run_cmd[@]}"
   "$ready" "$lane" 60
   if [ "$kind" = dispatcher ] && [ -n "$disp_label" ]; then
@@ -130,6 +132,7 @@ log="${TMPDIR:-/tmp}/respawn-$lane.log"
   printf 'lane=%q\n' "$lane"
   printf 'ready=%q\n' "$ready"
   printf 'kind=%q\n' "$kind"
+  printf 'dir=%q\n' "$dir"
   printf 'disp_label=%q\n' "$disp_label"
   printf 'prompt=%q\n' "$prompt"
   printf 'run_cmd=('

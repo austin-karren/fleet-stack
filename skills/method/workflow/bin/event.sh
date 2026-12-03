@@ -43,23 +43,26 @@ target=$parent
 [ "$pdir" = "$FLEET_DIR/orchestrator" ] && target=$(cat "$FLEET_DIR/orchestrator/HC_ADDR" 2>/dev/null || echo "$parent")
 
 # Compact once at a boundary. After a boundary verb is sent successfully, if the sender's
-# (the child's) STATE.md says compacted: false and its context is over the line, launch a
-# DETACHED idle-waiter that sends one /compact and flips the flag. It must be detached, never
-# inline: a /compact sent to a busy pi lane aborts its running tool call, and event.sh runs
-# inside the sender's own tool call, so a synchronous self-send would kill event.sh mid-run.
-# The waiter (compact-wait.sh) does the polling, the send, and the flag write; event.sh returns
-# at once, never blocking, never changing its exit code. A second crossing with compacted: true
-# never reaches the waiter (the handoff case; the sweep reports it).
+# (the child's) lane has not compacted yet and its context is over the line, launch a DETACHED
+# idle-waiter that sends one /compact. It must be detached, never inline: a /compact sent to a
+# busy pi lane aborts its running tool call, and event.sh runs inside the sender's own tool call,
+# so a synchronous self-send would kill event.sh mid-run. The waiter (compact-wait.sh) does the
+# polling, the send, and records the compaction; event.sh returns at once, never blocking, never
+# changing its exit code.
+#
+# "Has not compacted yet" is the ABSENCE of the <lane>/COMPACTED marker, a file the lane never
+# rewrites (an in-STATE.md flag resets to false on the lane's next rewrite and earns a second
+# compaction). STATE.md's `compacted:` flag is still honoured for a lane whose human set it.
 maybe_compact() {
   case "$first" in
     PR-READY|PR-READY\ *|PR-READY:*|MERGED|MERGED\ *|MERGED:*|NOTE|NOTE\ *|NOTE:*|WALK|WALK\ *|WALK:*|DONE|DONE\ *|DONE:*) ;;
     *) return 0 ;;   # Non-boundary verb (e.g. BLOCKED): nothing to do.
   esac
   local state="$cdir/STATE.md" dir bin waiter ctx line
-  [ -w "$state" ] || return 0
-  # Match the flag anywhere on a line: live STATE.md writes `- compacted: false` and
-  # `...; compacted: false`, not only a bare whole line.
-  grep -qiE 'compacted:[[:space:]]*false' "$state" || return 0
+  [ -d "$cdir" ] || return 0
+  # Already compacted: the marker file exists, or STATE.md explicitly says compacted: true.
+  [ -e "$cdir/COMPACTED" ] && return 0
+  grep -qiE 'compacted:[[:space:]]*true' "$state" 2>/dev/null && return 0
   dir=$(dirname "$0"); bin="$dir/context-of.sh"; waiter="$dir/compact-wait.sh"
   [ -x "$bin" ] && [ -x "$waiter" ] || return 0
   ctx=$("$bin" "$child" 2>/dev/null) || return 0   # unknown context: do nothing
@@ -68,7 +71,7 @@ maybe_compact() {
   [ -n "$line" ] || line=150000
   [ "$ctx" -gt "$line" ] 2>/dev/null || return 0
   # Detach the waiter: it outlives event.sh and sends /compact only once the lane is idle.
-  setsid "$waiter" "$child" "$state" >/dev/null 2>&1 < /dev/null &
+  setsid "$waiter" "$child" "$cdir" >/dev/null 2>&1 < /dev/null &
   return 0
 }
 
