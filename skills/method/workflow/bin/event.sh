@@ -72,6 +72,10 @@ maybe_compact() {
   line=$(grep -m1 -iE '^[[:space:]]*compact_at:[[:space:]]*[0-9]+' "$FLEET_DIR/orchestrator/STATE.md" 2>/dev/null | grep -oE '[0-9]+' | head -1)
   [ -n "$line" ] || line=150000
   [ "$ctx" -gt "$line" ] 2>/dev/null || return 0
+  # Reclaim a stale lock: a waiter killed without its EXIT trap (SIGKILL, reboot) leaves the
+  # directory behind, and every later boundary would then find it and send nothing forever. The
+  # waiter's own ceiling is 30-min idle wait + 2-min confirm, so a lock older than 35 min is dead.
+  find "$cdir/.compact-lock" -maxdepth 0 -mmin +35 -exec rmdir {} \; 2>/dev/null
   # One waiter per lane: mkdir is atomic, so a concurrent second boundary loses the race here.
   mkdir "$cdir/.compact-lock" 2>/dev/null || return 0
   # Detach the waiter: it outlives event.sh and sends /compact only once the lane is idle.
