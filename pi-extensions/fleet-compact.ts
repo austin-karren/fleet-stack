@@ -97,17 +97,28 @@ function laneFolder(fleetDir: string, lane: string): string | null {
 }
 
 // Build the summary text from the lane's files. Returns null when there is nothing to summarise.
-function summaryFromFiles(fleetDir: string, lane: string, folder: string): string {
+// The summary carries STATE.md whole, so its `## Decisions in force` section (the rules a lane
+// adopted that live nowhere else) rides along. hasDecisions reports whether that heading is
+// present, so the handler can log its absence without ever requiring it (older STATE.md compact).
+function summaryFromFiles(
+  fleetDir: string,
+  lane: string,
+  folder: string,
+): { summary: string; hasDecisions: boolean } {
   const isOrchestrator = folder === join(fleetDir, "orchestrator");
+  const stateText = readOr(join(folder, "STATE.md"), "(no STATE.md)").trim();
+  const hasDecisions = /^##\s+Decisions in force\s*$/im.test(stateText);
   const parts: string[] = [
     `# Compaction summary (from files, not the transcript) — ${lane}`,
     "",
     "This lane's living state is on disk; the method rewrites it every turn. This summary is",
     "those files verbatim, so it does not drift the way an iterative transcript summary would.",
+    "The lane's `## Decisions in force` section (inside STATE.md) carries the rules it adopted",
+    "during the run that are written nowhere else.",
     "",
     "## STATE.md",
     "",
-    readOr(join(folder, "STATE.md"), "(no STATE.md)").trim(),
+    stateText,
   ];
 
   const queue = queueSection(readOr(join(folder, "BRIEF.md"), ""));
@@ -122,7 +133,7 @@ function summaryFromFiles(fleetDir: string, lane: string, folder: string): strin
     parts.push("", "## ROSTER.md", "", readOr(join(fleetDir, "ROSTER.md"), "(no ROSTER.md)").trim());
   }
 
-  return parts.join("\n");
+  return { summary: parts.join("\n"), hasDecisions };
 }
 
 export default function (pi: ExtensionAPI) {
@@ -159,15 +170,17 @@ export default function (pi: ExtensionAPI) {
     const folder = laneFolder(fleetDir, lane);
     if (!folder) return; // Folder not found: pi's default summary.
 
-    const summary = summaryFromFiles(fleetDir, lane, folder);
+    const { summary, hasDecisions } = summaryFromFiles(fleetDir, lane, folder);
 
-    // One audit line in the lane's log.
+    // One audit line in the lane's log; a second line when the decisions section was absent, so a
+    // thin summary is visible after the fact. Its absence never blocks the compaction.
     const iso = new Date().toISOString();
     try {
-      appendFileSync(
-        join(folder, "log.md"),
-        `\ncompacted ${iso} ${event.preparation.tokensBefore} -> summary from files\n`,
-      );
+      let line = `\ncompacted ${iso} ${event.preparation.tokensBefore} -> summary from files\n`;
+      if (!hasDecisions) {
+        line += `compacted ${iso} note: STATE.md had no "## Decisions in force" section\n`;
+      }
+      appendFileSync(join(folder, "log.md"), line);
     } catch {
       // A failed log write must not abort compaction.
     }

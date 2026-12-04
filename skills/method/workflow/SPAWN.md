@@ -62,8 +62,12 @@ appended to. Dispatcher: space id, worktree path, current branch,
 current issue + PR + PR state, queue remaining, worker roster (name, tab id, role, own-worktree
 path), tokens held, last event sent + ack. Orchestrator: fleet name,
 permission mode, dispatcher roster (name, space id, model), utility roster, tokens and
-holders, queue, parked PRs. `log.md` holds history; grants and orders the parent sent are
-logged there. A HANDOFF.md lives only inside `$FLEET_DIR`; a successor resumes from the
+holders, queue, parked PRs. Every lane also keeps a required `## Decisions in force` section:
+the rules, constraints and choices adopted during the run that live nowhere else — not in the
+brief, a commit or a PR — one line each, rewritten in place like the rest of STATE.md. It is
+what survives a compaction (the file summary carries it) and a handoff; a decision reasoned
+about but never written there is lost when the transcript is dropped. `log.md` holds history;
+grants and orders the parent sent are logged there. A HANDOFF.md lives only inside `$FLEET_DIR`; a successor resumes from the
 folder (ROSTER.md, STATE.md, HANDOFF.md, the inbox), never from a file elsewhere.
 
 The once-per-lane compaction state is NOT in STATE.md: the lane rewrites STATE.md every turn and
