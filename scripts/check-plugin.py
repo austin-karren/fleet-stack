@@ -69,6 +69,39 @@ def leak_errors():
     return errors
 
 
+# Harness-word gate. The promoted skills are harness-neutral: they must not name a specific
+# harness's delegation mechanism. The only mapping between the method's roles and a concrete
+# harness lives in two documented spots (README § What runs it, the GLOSSARY § Lane entry) plus
+# the Claude Code README subsection; none of those are under skills/**, except the GLOSSARY
+# lines allowlisted below. Everything else under skills/** uses the neutral "lane" vocabulary.
+HARNESS_WORDS = re.compile(r"Skill tool|sub[-_ ]?agents?|\b(agent|task|skill)[-\s]+tool\b|background\s+agents?", re.I)
+# Explicit allowlist of (path, whole-stripped-line) pairs: a line in that file whose stripped
+# text equals the allowlisted text is fine. Matched by equality, not substring, so an
+# allowlisted phrase cannot shield a real violation appended to the same line.
+# Kept small and literal. The GLOSSARY § Lane entry maps a lane to a harness with in-process
+# subagents; the Worker § Avoid line teaches "sub-agent" as a word to avoid.
+HARNESS_WORD_ALLOW = [
+    ("skills/method/workflow/GLOSSARY.md", "_Avoid_: sub-agent, sub-space, babysit (as a kind)."),
+    ("skills/method/workflow/GLOSSARY.md", "A harness with in-process subagents may use them for a *reader* lane only; a writer must have its own checkout."),
+]
+
+
+def harness_word_errors():
+    errors = []
+    for path in sorted(glob.glob("skills/**/*.md", recursive=True)):
+        try:
+            text = open(path, encoding="utf-8").read()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            if not HARNESS_WORDS.search(line):
+                continue
+            if any(path == ap and line.strip() == allowed for ap, allowed in HARNESS_WORD_ALLOW):
+                continue
+            errors.append(f"{path}:{i}: harness word (use neutral 'lane'): {line.strip()}")
+    return errors
+
+
 def frontmatter_errors(paths):
     """Every SKILL.md must open with a YAML block pi can parse.
 
@@ -155,6 +188,7 @@ def main():
             errors.append(f"promoted skill {n} names {m}, which is not promoted")
 
     errors.extend(leak_errors())
+    errors.extend(harness_word_errors())
     errors.extend(frontmatter_errors(
         [f"skills/{b}/{n}/SKILL.md" for n, b in skills.items()]
     ))

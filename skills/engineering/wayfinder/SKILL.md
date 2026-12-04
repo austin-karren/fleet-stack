@@ -131,8 +131,8 @@ The user may run unblocked tickets in parallel, so expect other sessions to be e
 
 Each research ticket gets its own agent with a fresh context that loads the `research` skill, so the tickets resolve side by side and none of the reading lands in the charting session. Take the first of these your harness supports:
 
-1. A subagent per ticket.
-2. A separate headless agent run per ticket, such as a background agent process, each in its own worktree so no run switches a checkout another is using.
-3. Neither: resolve the tickets one at a time in this session, doing the `research` steps yourself instead of starting its background agent.
+1. A lane per ticket (how to start one: workflow GLOSSARY § Lane), each in its own worktree.
+2. A headless `pi -p` run per ticket in its own worktree, so no run switches a checkout another is using.
+3. Neither: resolve the tickets one at a time in this session, doing the `research` steps yourself instead of starting its lane.
 
 Every path ends the same way: findings on the ticket's `research/<name>` branch, and a context pointer to it from the ticket.
