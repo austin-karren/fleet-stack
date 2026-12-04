@@ -253,7 +253,7 @@ question instead of an event (answer it by prompt).
 ## Teardown (positive form)
 
 - Worker: `/quit` (pi-send.sh), then `herdr-app do tab.close --id "tb-$name" --confirmed true`, on the dispatcher's delivery.
-- Own-worktree: when its PR is MERGED, `wt -C "$MAIN" remove "$branch" -D` (`-f` if dirty).
+- Own-worktree: when its PR is MERGED, after `/quit` and tab close, `wt -C "$MAIN" remove "$branch" -D` (`-f` if dirty).
 - Dispatcher: when its queue is empty and its last PR is MERGED — stop its beat timer, `/quit`,
   `herdr-app do space.close --id "sp-$d" --confirmed true`, `wt -C "$MAIN" remove "$branch" -D`. A branch that is not MERGED
   (abandoned or parked) is removed with `--no-delete-branch`, stays pushed, and gets a line in

@@ -67,6 +67,12 @@ source: the **project** a task belongs to and the **milestone** it counts toward
 
 Only `shared-machine` uses the runner token. A pack never redefines the token; it picks the row.
 
+GitHub's "Automatically delete head branches" setting (`delete_branch_on_merge`) must stay off
+while fleets run; check it with `gh api repos/<owner>/<repo> --jq .delete_branch_on_merge` (must
+be `false`). A forge-side delete does not pull a branch out from under its worktree: the remote
+branch goes, the worktree and its cwd survive, and the lane's next push or pull then fails or
+recreates the branch.
+
 ## 1c. Task tree
 
 Every task source carries the same three levels, named the same way in every brief, event and
@@ -233,7 +239,11 @@ goes to the parent as one line with a proposed change; wait for GO.
 each followed by re-request in the same turn.
 
 The **merge token** is permission to arm auto-merge; the queue builds the merge commit, so the
-branch is not updated after approval. Standalone, grant it to yourself and arm.
+branch is not updated after approval. Standalone, grant it to yourself and arm. The merge never
+deletes the head branch (`gh pr merge` without `--delete-branch`; auto-merge likewise with branch
+deletion off): a live lane's worktree is on that branch, and deleting it deletes the lane's cwd.
+`gh pr merge -d` removes the worktree to free the branch (git refuses to delete a checked-out
+branch), so a live lane's cwd vanishes under it.
 
 **Parked PR** — once armed or awaiting human review, switch your checkout to the next branch,
 then spawn the parked PR's babysit as an own-worktree worker (SPAWN.md). A parked PR that needs

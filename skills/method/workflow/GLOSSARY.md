@@ -56,6 +56,7 @@ does not matter (`d-<name>`, `w-<name>`). Start one standalone on pi three ways:
 - one you do not wait for: an hc pi terminal (SPAWN § Worker) or `nohup pi -p … &`
 
 A harness with in-process subagents may use them for a *reader* lane only; a writer must have its own checkout.
+A lane's worktree is its cwd; a branch with a live worktree is never deleted.
 _Avoid_: agent (ambiguous with the model), pane, session.
 
 ### Sub-orchestrator

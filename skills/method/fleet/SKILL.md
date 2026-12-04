@@ -228,4 +228,9 @@ branch that is not MERGED stays pushed with a line saying why. Fleet end: every 
 the date (`date -I > $FLEET_DIR/ARCHIVED`): `/fleet-status` completion skips archived fleets, and a
 later `/skill:fleet --name <same>` must not resume one; it says so and asks for a new name. Report removed and left.
 Then sweep `git worktree list` for orphans from earlier runs and remove every merged one, never
-a live dispatcher's. Local branches are the user's to prune.
+a live dispatcher's. Local branches from the orphan sweep are the user's to prune.
+
+Order when a lane's branch is torn down, because a lane's worktree is its cwd: the worktree is
+removed first (`git worktree remove`, after the lane is killed), the local branch after, and the
+remote branch last, by hand (the forge's own "delete after merge" setting stays off while fleets
+run).
