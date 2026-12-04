@@ -50,11 +50,18 @@ with another provider `plan-usage.sh` exits 1, the sweep records "plan: unknown"
 - The sweep worker's 30-minute beat pass over every child, which also flags `agent_status`
   blocked (→ BLOCKED-PROMPT) and token age past cap.
 - Never an orchestrator-internal timer or a Bash sleep loop; those died externally last run.
-- The sweep runs on a **different model family** from the fleet, so a usage limit that stops the fleet
-  does not stop the sweep. A frozen roster means: read panes for a usage-limit message, name the cause,
-  and escalate to the user through the channel the pack's `comms` skill names (with none: the
-  chat), because the orchestrator may be limited too. One event per new condition; an unchanged
-  condition repeats at most every 4 hours.
+- The sweep runs the **lane model** like every lane (the core pack's "Worker model", when its
+  README names one, applies to the sweep as mechanical reader work; `sweep_model:` overrides it
+  when the pack names that). So a usage limit that stops the fleet also stops the sweep: a frozen
+  roster is then detected by the next beat that *does* run — beats are systemd timers, which never
+  stop — and a limited sweep is itself a frozen-roster signal for the orchestrator's heartbeat.
+  Under a single-provider usage limit nothing in the fleet replies until the reset, so a frozen
+  roster persists until then; the next beat re-detects it rather than clearing it.
+  A frozen roster means: read panes for a usage-limit message, name the cause, and escalate to the
+  user through the channel the pack's `comms` skill names (with none: the chat), because the
+  orchestrator may be limited too. A user who wants a provider-independent watcher sets
+  `sweep_model:` as an explicit core-pack README preference, never a skill default. One event per
+  new condition; an unchanged condition repeats at most every 4 hours.
 - **Usage-limit recovery:** if another model has quota, send each limited agent `/model <other-model>` (pi-send.sh), then a resume prompt.
   If the user switched accounts, relaunch each pi lane on its own session so it keeps its
   context: `hc kill <name>`, `hc rm <name>`, then the lane's spawn block with

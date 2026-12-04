@@ -115,6 +115,11 @@ The sidebar must read at a glance: one group per project, human names, no pile o
   strays and § 9b closes them.
 - **Utility workers are tabs, not spaces.** Give a utility worker the parent's `herdr.space`
   label instead of a `sp-<fleet>-utility` space.
+- **The sweep worker's `$model`** is the lane model, overridden by the core pack's Worker
+  model when its README names one, overridden by `sweep_model:` when the core pack names that
+  (precedence `sweep_model:` > Worker model > lane model). The orchestrator records
+  `sweep_model:` beside the lane model in `orchestrator/STATE.md` (`fleet` § 1) so a spawn that
+  follows this section honours it.
 - **A lane outside a git repo cannot nest.** It runs in a plain folder, so herdr shows it as a
   loose row. Give it a worktree, or make it a tab of the parent.
 - **Display names are short and human.** Space and tab names fit about 12 characters in the

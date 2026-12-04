@@ -57,7 +57,8 @@ calls `bin/respawn.sh`, so an incomplete copy makes compact-once no-op and the h
 write `orchestrator/NAME` (your agent
 name, `<fleet-name>-orchestrator`), `orchestrator/HC_ADDR` (your hc address, `$HC_TERMINAL_ID`),
 `ROSTER.md` (your own row) and `orchestrator/STATE.md` (the lane model, from the core pack's
-README or pi's default; SPAWN.md § Agent: pi). Every
+README or pi's default, and beside it `sweep_model:` when the core pack names one, so a sweep
+spawn that follows SPAWN.md § Utility workers honours it; SPAWN.md § Agent: pi). Every
 fleet keeps its own folder; another fleet's lanes are known only through its ROSTER.md
 (SPAWN.md "Ownership check"). Export `FLEET_DIR` for yourself.
 
@@ -99,7 +100,7 @@ hourly DIGEST sent only on change.
 As tabs of the project's parent space (SPAWN.md § Utility workers), start the **runner worker**
 only when the pack's `stage:` is `shared-machine` (5-minute beat for its cap poll; sole git actor
 in the main checkout) and always the **sweep worker** (30-minute beat: CONTEXT-METER over every child, plan usage via `plan-usage.sh` (RED at 90%), blocked
-agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges). When a child is over the line
+agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges), running the lane model, or the core pack's Worker model when named, or `sweep_model:` when named (precedence `sweep_model:` > Worker model > lane model). When a child is over the line
 (`context-of.sh` above `compact_at`) and its `<lane>/COMPACTED` marker already exists, it has
 compacted once already: the sweep tells that lane to run `/skill:fleet-handoff` (pi-send.sh), so
 the second crossing becomes a handoff, not a second compaction (CONTEXT-METER § At the line).

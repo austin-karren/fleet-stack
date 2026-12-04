@@ -11,6 +11,7 @@ short and true.
 
 - Model for lanes: `<provider>/<model>` (pi's id; say otherwise per fleet).
 - Worker model (optional): a cheaper id for mechanical work a brief marks as such.
+- `sweep_model:` (optional): a model id for the sweep worker; set it only to run the sweep on a provider independent of the lane model, so a usage limit on the lanes does not also stop the watcher.
 - `compact_at:` 150000 (context tokens; a lane compacts once at the next boundary past this, then hands off).
 - Reviews: every PR gets a `review` before it merges.
 - Reports: digest first, detail below.
