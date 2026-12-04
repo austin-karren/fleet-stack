@@ -69,16 +69,18 @@ Context crosses the line at a **boundary event** — a verb that ends a unit of 
 `PR-READY`, `NOTE`, `WALK`, `DONE`). `bin/event.sh` does this automatically after it sends such
 a verb, reading the lane's context with `bin/context-of.sh`:
 
-- **First crossing — compact once.** The lane's STATE.md says `compacted: false` and its context
-  is over the line: event.sh launches a detached idle-waiter (`bin/compact-wait.sh`). A `/compact`
-  sent to a busy pi lane **aborts its running tool call** — it does not wait for idle — and
-  event.sh runs inside the sender's own tool call, so it must not send inline. The waiter polls
-  until the lane is no longer `working`, sends one `/compact` (pi-send.sh), and sets
-  `compacted: true` only after a real CompactionEntry lands in the session file (a compact can
-  fail with "Nothing to compact", and the flag must not be written on a failed compact). The
+- **First crossing — compact once.** The `<lane-dir>/COMPACTED` marker is absent and the lane's
+  context is over the line: event.sh launches a detached idle-waiter (`bin/compact-wait.sh`). A
+  `/compact` sent to a busy pi lane **aborts its running tool call** — it does not wait for idle
+  — and event.sh runs inside the sender's own tool call, so it must not send inline. The waiter
+  polls until the lane is no longer `working`, sends one `/compact` (pi-send.sh), and writes the
+  `COMPACTED` marker only after a real CompactionEntry lands in the session file (a compact can
+  fail with "Nothing to compact", and the marker must not be written on a failed compact). The
+  marker is a sibling file, not a flag in STATE.md: the lane rewrites STATE.md every turn and
+  would reset an in-file flag, earning a second compaction (`SPAWN.md` § STATE.md contract). The
   `fleet-compact` extension makes that `/compact` summarise from the lane's files, not its
   transcript.
-- **Second crossing — hand off, never compact again.** STATE.md already says `compacted: true`:
+- **Second crossing — hand off, never compact again.** The `COMPACTED` marker already exists:
   event.sh sends nothing. A second compaction would summarise the first summary, and pi's
   summaries are iterative — each pass rewrites the previous one and the lane's beliefs drift
   invisibly (pi `docs/compaction.md` § "repeated compactions"). A fresh session from files is
