@@ -73,9 +73,13 @@ maybe_compact() {
   [ -n "$line" ] || line=150000
   [ "$ctx" -gt "$line" ] 2>/dev/null || return 0
   # Reclaim a stale lock: a waiter killed without its EXIT trap (SIGKILL, reboot) leaves the
-  # directory behind, and every later boundary would then find it and send nothing forever. The
-  # waiter's own ceiling is 30-min idle wait + 2-min confirm, so a lock older than 35 min is dead.
-  find "$cdir/.compact-lock" -maxdepth 0 -mmin +35 -exec rmdir {} \; 2>/dev/null
+  # directory behind, and every later boundary would then find it and send nothing forever. A
+  # LIVE waiter can run far past any fixed age (its decisions wait alone is up to 30 min), so age
+  # is the wrong test; instead the waiter touches the lock on every poll (see compact-wait.sh's
+  # LOCK LIVENESS CONTRACT) and we reclaim only a lock NOT touched for COMPACT_LOCK_STALE_MIN
+  # minutes, i.e. a dead waiter. Keep this value in step with the waiter's poll cadence.
+  local stale=${COMPACT_LOCK_STALE_MIN:-5}
+  find "$cdir/.compact-lock" -maxdepth 0 -mmin +"$stale" -exec rmdir {} \; 2>/dev/null
   # One waiter per lane: mkdir is atomic, so a concurrent second boundary loses the race here.
   mkdir "$cdir/.compact-lock" 2>/dev/null || return 0
   # Detach the waiter: it outlives event.sh and sends /compact only once the lane is idle.

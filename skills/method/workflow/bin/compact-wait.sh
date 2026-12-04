@@ -19,9 +19,20 @@ set -euo pipefail
 lane=${1:?usage: compact-wait.sh <lane> <lane-dir>}
 dir=${2:?usage: compact-wait.sh <lane> <lane-dir>}
 marker="$dir/COMPACTED"
+lock="$dir/.compact-lock"
+
+# LOCK LIVENESS CONTRACT (keep both halves here so they cannot drift apart):
+#   - this waiter touches the lock on EVERY poll, so a live waiter's lock mtime never ages past
+#     one poll interval, however long its total run (the decisions wait alone can take 30 min,
+#     well past any fixed age); event.sh (its matching reclaim) removes a lock ONLY when it has
+#     not been touched for COMPACT_LOCK_STALE_MIN minutes, i.e. the waiter is actually dead.
+#   - poll cadence is COMPACT_POLL_SECS; the stale window must stay comfortably above it. event.sh
+#     reads COMPACT_LOCK_STALE_MIN via the same env default; change it in one place.
+COMPACT_POLL_SECS=${COMPACT_POLL_SECS:-5}
+heartbeat() { touch "$lock" 2>/dev/null || true; }
 # event.sh took `<lane-dir>/.compact-lock` (mkdir, atomic) to admit one waiter per lane; release
 # it however this waiter exits, so a later boundary can start a fresh waiter if needed.
-trap 'rmdir "$dir/.compact-lock" 2>/dev/null || true' EXIT
+trap 'rmdir "$lock" 2>/dev/null || true' EXIT
 here=$(dirname "$0")
 send="$here/pi-send.sh"
 [ -x "$send" ] || exit 0
@@ -49,9 +60,10 @@ compaction_count() {
 # Wait until the lane is idle (not `working`). Cap the wait so a stuck lane does not pin a waiter.
 end=$((SECONDS + 1800))   # 30 minutes
 while [ "$SECONDS" -lt "$end" ]; do
+  heartbeat
   st=$(hc get "$lane" --json 2>/dev/null | jq -r '.status.state // empty')
   [ "$st" != working ] && break
-  sleep 5
+  sleep "$COMPACT_POLL_SECS"
 done
 
 # Prompt the lane to write every decision still in force to STATE.md before the compact, so the
@@ -69,12 +81,19 @@ dend=$((SECONDS + 1800))
 wrote=
 sleep 3   # give the prompt time to start the lane working before we poll for idle
 while [ "$SECONDS" -lt "$dend" ]; do
+  heartbeat
   st=$(hc get "$lane" --json 2>/dev/null | jq -r '.status.state // empty')
   if [ "$st" != working ] && [ "$(state_mtime)" != "$before_mtime" ]; then wrote=1; break; fi
-  sleep 5
+  sleep "$COMPACT_POLL_SECS"
 done
+# Gate on the SECTION, not the mtime alone: a rewrite that moved STATE.md but did not add the
+# `## Decisions in force` heading is not what we asked for, so skip rather than compact it.
+if [ -n "$wrote" ] && ! grep -qiE '^##[[:space:]]+Decisions in force[[:space:]]*$' "$state" 2>/dev/null; then
+  wrote=
+  reason='STATE.md changed but has no "## Decisions in force" section'
+fi
 if [ -z "$wrote" ]; then
-  printf 'compact-skipped %s STATE.md unchanged after decisions prompt\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$dir/log.md" 2>/dev/null || true
+  printf 'compact-skipped %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${reason:-STATE.md unchanged after decisions prompt}" >> "$dir/log.md" 2>/dev/null || true
   exit 0
 fi
 
@@ -88,6 +107,7 @@ before=0
 # Confirm a NEW CompactionEntry landed before flipping the flag. A failed compact adds none.
 cend=$((SECONDS + 120))
 while [ "$SECONDS" -lt "$cend" ]; do
+  heartbeat
   file=$(session_file || true)
   if [ -n "$file" ]; then
     after=$(compaction_count "$file")
@@ -97,7 +117,7 @@ while [ "$SECONDS" -lt "$cend" ]; do
       exit 0
     fi
   fi
-  sleep 3
+  sleep "$COMPACT_POLL_SECS"
 done
 # No new CompactionEntry within the window: the compact failed. Write no marker so the next
 # boundary retries. (At 150k this does not happen; it is the "Nothing to compact" guard.)
