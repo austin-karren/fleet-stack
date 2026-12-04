@@ -52,7 +52,7 @@ target=$parent
 #
 # "Has not compacted yet" is the ABSENCE of the <lane>/COMPACTED marker, a file the lane never
 # rewrites (an in-STATE.md flag resets to false on the lane's next rewrite and earns a second
-# compaction). STATE.md's `compacted:` flag is still honoured for a lane whose human set it.
+# compaction). The marker is the sole record; STATE.md carries no compaction flag.
 # Two boundary events a second apart would otherwise start two waiters and send two /compact, so
 # a per-lane mkdir lock (atomic) admits only the first; compact-wait.sh removes it on exit.
 maybe_compact() {
@@ -60,11 +60,11 @@ maybe_compact() {
     PR-READY|PR-READY\ *|PR-READY:*|MERGED|MERGED\ *|MERGED:*|NOTE|NOTE\ *|NOTE:*|WALK|WALK\ *|WALK:*|DONE|DONE\ *|DONE:*) ;;
     *) return 0 ;;   # Non-boundary verb (e.g. BLOCKED): nothing to do.
   esac
-  local state="$cdir/STATE.md" dir bin waiter ctx line
+  local dir bin waiter ctx line
   [ -d "$cdir" ] || return 0
-  # Already compacted: the marker file exists, or STATE.md explicitly says compacted: true.
+  # Already compacted: the COMPACTED marker file exists. The marker is the sole source of truth;
+  # there is no STATE.md flag to consult (the lane rewrites STATE.md, so a flag there is unsafe).
   [ -e "$cdir/COMPACTED" ] && return 0
-  grep -qiE 'compacted:[[:space:]]*true' "$state" 2>/dev/null && return 0
   dir=$(dirname "$0"); bin="$dir/context-of.sh"; waiter="$dir/compact-wait.sh"
   [ -x "$bin" ] && [ -x "$waiter" ] || return 0
   ctx=$("$bin" "$child" 2>/dev/null) || return 0   # unknown context: do nothing
