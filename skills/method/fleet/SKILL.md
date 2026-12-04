@@ -227,10 +227,25 @@ SPAWN.md sequences: a dispatcher goes when its queue is empty and its last PR is
 branch that is not MERGED stays pushed with a line saying why. Fleet end: every `fleet-<fleet>-*` timer stopped, utility tabs closed, main checkout on `main` and clean, `$FLEET_DIR` kept with an `ARCHIVED` file holding
 the date (`date -I > $FLEET_DIR/ARCHIVED`): `/fleet-status` completion skips archived fleets, and a
 later `/skill:fleet --name <same>` must not resume one; it says so and asks for a new name. Report removed and left.
-Then sweep `git worktree list` for orphans from earlier runs and remove every merged one, never
-a live dispatcher's. Local branches from the orphan sweep are the user's to prune.
+Then sweep for orphans from earlier runs with `wt -C "$MAIN" step prune --dry-run` (its
+`--min-age` defaults to 1d), which lists every worktree and branch wt judges safe to delete:
+merged by ancestor or by squash (wt reads both; `display.state` is `integrated` or `empty` in
+`wt list --format json`, where a candidate's path is `.items[].worktree.path`). Removing one is a
+separate, explicit step, one branch at a time: for each candidate whose lane is gone, run
+`wt -C "$MAIN" remove <branch> -D --foreground`. Never a live `wt step prune` while fleets run:
+it removes every candidate at once, a live lane's included — a branch with no commits reads
+integrated the moment main moves, so check the lane is gone (`hc get <name>` against the roster)
+before every removal. A worktree whose lane is live is never swept. Local branches from the
+orphan sweep are the user's to prune.
 
-Order when a lane's branch is torn down, because a lane's worktree is its cwd: the worktree is
-removed first (`git worktree remove`, after the lane is killed), the local branch after, and the
-remote branch last, by hand (the forge's own "delete after merge" setting stays off while fleets
-run).
+Order when a lane's branch is torn down, because a lane's worktree is its cwd: kill the lane,
+close its tab or space, then `wt -C "$MAIN" remove "$branch" -D --foreground` (the `--foreground`
+keeps a background removal from racing a later re-switch), which removes the worktree and deletes
+the local branch together (`--no-delete-branch` keeps a branch that is not MERGED). `wt remove`
+touches the worktree and the local branch only; the remote branch is deleted last, by hand
+(`git push origin --delete "$branch"` or the forge's button), after the lane is gone. Never
+`gh pr merge --delete-branch` or `gh pr merge -d`: that client-side delete removes both the local
+and the remote branch, and `gh pr merge -d` removes the worktree to free the branch (git refuses
+to delete a checked-out branch), so a live lane's cwd vanishes under it. The forge's own "delete
+after merge" setting likewise stays off while fleets run. `wt remove` is the only path that
+deletes a branch, by removing its worktree first.

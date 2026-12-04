@@ -67,11 +67,19 @@ source: the **project** a task belongs to and the **milestone** it counts toward
 
 Only `shared-machine` uses the runner token. A pack never redefines the token; it picks the row.
 
-GitHub's "Automatically delete head branches" setting (`delete_branch_on_merge`) must stay off
-while fleets run; check it with `gh api repos/<owner>/<repo> --jq .delete_branch_on_merge` (must
-be `false`). A forge-side delete does not pull a branch out from under its worktree: the remote
-branch goes, the worktree and its cwd survive, and the lane's next push or pull then fails or
-recreates the branch.
+**Branch lifecycle is worktrunk's.** A branch is created with its worktree by
+`wt switch -c <branch> -b origin/main --no-cd --format json` (SPAWN.md; `-b origin/main` or the
+stack base), merged on the forge by the merge-token holder, and retired by its owning lane's
+teardown with `wt -C "$MAIN" remove "$branch" -D --foreground` (the `--foreground` keeps a
+background removal from racing a later re-switch), which removes the worktree and deletes the
+local branch in one step (`--no-delete-branch` keeps the branch when it is not MERGED). Nothing
+else deletes a branch. `wt remove` and `wt step prune` touch only the worktree and the local
+branch; the remote branch is deleted by hand (`git push origin --delete <branch>` or the forge's
+button) after the lane is gone. So GitHub's "Automatically delete head branches" setting (`delete_branch_on_merge`) must
+stay off while fleets run, so a forge-side delete never races a live worktree: guard it with
+`gh api repos/<owner>/<repo> --jq .delete_branch_on_merge` (must be `false`). A forge-side delete
+does not pull a branch out from under its worktree — the remote branch goes, the worktree and its
+cwd survive — but the lane's next push or pull then fails or recreates the branch.
 
 ## 1c. Task tree
 
@@ -240,10 +248,11 @@ each followed by re-request in the same turn.
 
 The **merge token** is permission to arm auto-merge; the queue builds the merge commit, so the
 branch is not updated after approval. Standalone, grant it to yourself and arm. The merge never
-deletes the head branch (`gh pr merge` without `--delete-branch`; auto-merge likewise with branch
-deletion off): a live lane's worktree is on that branch, and deleting it deletes the lane's cwd.
-`gh pr merge -d` removes the worktree to free the branch (git refuses to delete a checked-out
-branch), so a live lane's cwd vanishes under it.
+deletes the head branch: the owning lane retires it later with `wt -C "$MAIN" remove "$branch" -D --foreground`
+(worktree and local branch together; § 1b). So merge with `gh pr merge` and no `--delete-branch`,
+and arm auto-merge only with the forge's branch deletion off — git refuses to delete a
+checked-out branch, so `gh pr merge -d` removes the worktree to free the branch, and a live
+lane's cwd vanishes under it.
 
 **Parked PR** — once armed or awaiting human review, switch your checkout to the next branch,
 then spawn the parked PR's babysit as an own-worktree worker (SPAWN.md). A parked PR that needs

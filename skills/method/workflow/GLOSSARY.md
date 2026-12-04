@@ -86,8 +86,9 @@ _Avoid_: solo, local mode, no-fleet.
 
 ### Space, tab, worktree
 herdr's words. A worktree exists iff a branch other than the one already checked out needs a
-checkout — never per agent. A tab is where a worker lives. A space is a dispatcher's or the
-project's parent (which holds the orchestrator and the utility tabs).
+checkout — never per agent. Every worktree is created and removed with `wt` (worktrunk), never
+raw `git worktree`. A tab is where a worker lives. A space is a dispatcher's or the project's
+parent (which holds the orchestrator and the utility tabs).
 _Avoid_: workspace (herdr's old word), sub-space, pane (for an agent).
 
 ### Fleet

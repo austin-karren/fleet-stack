@@ -41,6 +41,14 @@ $FLEET_DIR/                       ~/.claude/fleets/<fleet-name>/
   dispatchers/<d>/workers/<w>/BRIEF.md log.md HANDOFF.md   (the brief's first line: `Parent: <d>`)
 ```
 
+Every worktree is created and removed with `wt` (worktrunk): `wt switch` creates, `wt remove`
+removes the worktree and deletes its branch together. No lane uses raw `git worktree`, the
+orchestrator included. `wt` has no detached-worktree form, so a read-only review lane takes a
+named branch at the PR head it never commits to and never pushes
+(`wt -C "$PWD" switch -c review-<name> -b <PR head ref or sha>`); there is no raw-git exception.
+The safety is the rule, not git: with `push.autoSetupRemote=true` a bare push would publish the
+branch, so a review lane never pushes.
+
 After a restart `$FLEET_DIR` can be empty, so `$FLEET_DIR/...` collapses to `/dispatchers/...`.
 `ls ~/.claude/fleets/` before calling fleet state lost, then use absolute paths for `event.sh`,
 drafts and prompt files. Worker scratch file names carry the issue id; the scratchpad is shared.
@@ -253,9 +261,9 @@ question instead of an event (answer it by prompt).
 ## Teardown (positive form)
 
 - Worker: `/quit` (pi-send.sh), then `herdr-app do tab.close --id "tb-$name" --confirmed true`, on the dispatcher's delivery.
-- Own-worktree: when its PR is MERGED, after `/quit` and tab close, `wt -C "$MAIN" remove "$branch" -D` (`-f` if dirty).
+- Own-worktree: when its PR is MERGED, after `/quit` and tab close, `wt -C "$MAIN" remove "$branch" -D --foreground` (`-f` if dirty).
 - Dispatcher: when its queue is empty and its last PR is MERGED — stop its beat timer, `/quit`,
-  `herdr-app do space.close --id "sp-$d" --confirmed true`, `wt -C "$MAIN" remove "$branch" -D`. A branch that is not MERGED
+  `herdr-app do space.close --id "sp-$d" --confirmed true`, `wt -C "$MAIN" remove "$branch" -D --foreground`. A branch that is not MERGED
   (abandoned or parked) is removed with `--no-delete-branch`, stays pushed, and gets a line in
   STATE.md and log.md saying why.
 - Fleet: every `fleet-<fleet>-*` timer stopped, utility tabs closed, main checkout on `main` and clean; `$FLEET_DIR` stays
