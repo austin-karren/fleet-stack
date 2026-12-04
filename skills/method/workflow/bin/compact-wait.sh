@@ -88,7 +88,10 @@ while [ "$SECONDS" -lt "$dend" ]; do
 done
 # Gate on the SECTION, not the mtime alone: a rewrite that moved STATE.md but did not add the
 # `## Decisions in force` heading is not what we asked for, so skip rather than compact it.
-if [ -n "$wrote" ] && ! grep -qiE '^##[[:space:]]+Decisions in force[[:space:]]*$' "$state" 2>/dev/null; then
+# Accept any heading level (##, ###) and a trailing note like `(none)`, case-insensitively; the
+# prompt still asks for the exact `## Decisions in force`, but the gate is lenient about how the
+# lane wrote it.
+if [ -n "$wrote" ] && ! grep -qiE '^##+[[:space:]]+Decisions in force\b' "$state" 2>/dev/null; then
   wrote=
   reason='STATE.md changed but has no "## Decisions in force" section'
 fi
