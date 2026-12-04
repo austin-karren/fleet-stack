@@ -74,7 +74,7 @@ def leak_errors():
 # harness lives in two documented spots (README § What runs it, the GLOSSARY § Lane entry) plus
 # the Claude Code README subsection; none of those are under skills/**, except the GLOSSARY
 # lines allowlisted below. Everything else under skills/** uses the neutral "lane" vocabulary.
-HARNESS_WORDS = re.compile(r"Skill tool|sub[- ]?agents?|\b(agent|task|skill)[-\s]+tool\b|background\s+agents?", re.I)
+HARNESS_WORDS = re.compile(r"Skill tool|sub[-_ ]?agents?|\b(agent|task|skill)[-\s]+tool\b|background\s+agents?", re.I)
 # Explicit allowlist of (path, whole-stripped-line) pairs: a line in that file whose stripped
 # text equals the allowlisted text is fine. Matched by equality, not substring, so an
 # allowlisted phrase cannot shield a real violation appended to the same line.
