@@ -5,10 +5,15 @@ dispatchers and the orchestrator apply the same instrument to their own session 
 
 ## Instrument (pi lanes)
 
-1. Session file: the newest `~/.pi/agent/sessions/<slug>/*.jsonl` for the child's cwd
-   (`hc get <name> --json | jq -r .cwd`), where `<slug>` is `-` + the cwd with every `/` turned into `-`, wrapped
-   in `-` … `--` (`/home/a/x` → `--home-a-x--`). A lane started with `--session <path|id>` names it in its argv.
-   The id is the part of the file name after `_`.
+1. Session file: run `bin/context-of.sh <lane>`, or follow the rule it uses. The folder is
+   `~/.pi/agent/sessions/<slug>/` for the child's cwd (`hc get <name> --json | jq -r .cwd`),
+   where `<slug>` is `-` + the cwd with every `/` turned into `-`, wrapped in `-` … `--`
+   (`/home/a/x` → `--home-a-x--`). Inside it, the lane's OWN file is the one whose start
+   timestamp is closest to, and not materially before, the terminal's hc `created_ms` — NOT the
+   newest `*.jsonl`, because a dispatcher and its workers can share a cwd and the newest file is
+   then a sibling's (that mistake read d-commissions at 61607 while it was truly at 530k). A lane
+   started with `--session <path|id>` names its file in argv, which wins. Exit 1 (do not guess)
+   when nothing matches.
 2. Last record with `type: "message"`, `message.role: "assistant"` and a `message.usage`.
 3. context = `usage.input + usage.cacheRead + usage.cacheWrite`.
 4. window by `message.model`: the `context` column of `pi --list-models` for that id (1M for the
