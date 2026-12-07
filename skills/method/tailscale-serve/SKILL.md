@@ -1,6 +1,6 @@
 ---
 name: tailscale-serve
-description: Give the user a tailnet https link for anything running locally — a local app or any other local server (prototype, preview, tool). Use whenever the user needs to open a local server from another device.
+description: "Give the user a tailnet https link for anything running locally — a local app or any other local server (prototype, preview, tool). Use whenever the user needs to open a local server from another device. Triggers: \"give me a link\", \"open this on my phone\", \"share this local server\"."
 ---
 
 # Tailscale serve
