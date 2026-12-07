@@ -1,6 +1,6 @@
 ---
 name: coderabbit-triage
-description: Triage CodeRabbit review comments before acting on any of them. Use when a PR has CodeRabbit findings, nitpicks or threads to answer, or when driving a PR to green past CodeRabbit.
+description: "Triage CodeRabbit review comments before acting on any of them. Use when a PR has CodeRabbit findings, nitpicks or threads to answer, or when driving a PR to green past CodeRabbit. Triggers: \"CodeRabbit flagged\", \"handle the review comments\", \"the bot left nitpicks\"."
 ---
 
 A CodeRabbit comment is a **second look**: a prompt to read the code again and maybe improve it. It is an AI's opinion, with less precedence than any instruction from the user. It often misses context, over-corrects, or over-indexes on one detail, and its nitpicks are the weakest part of it.
