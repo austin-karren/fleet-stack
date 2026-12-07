@@ -1,6 +1,6 @@
 ---
 name: teammate-writing
-description: House voice for writing that a teammate reads. Use when writing a code review, a PR description, or a Slack or Linear message to a teammate.
+description: "House voice for writing that a teammate reads. Use when writing a code review, a PR description, or a Slack or Linear message to a teammate. Triggers: \"write this Slack message\", \"draft the PR description\", \"message the team\"."
 ---
 
 Write it **bottom-line first**.
