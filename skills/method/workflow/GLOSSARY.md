@@ -51,7 +51,7 @@ _Avoid_: runner owner (the owner is the orchestrator or the user).
 An agent run with its own context that returns a result (a fleet terminal is one kind): a
 **dispatcher**, a **worker** or a utility tab. The word for the run and its folder when the kind
 does not matter (`d-<name>`, `w-<name>`). Start one standalone on pi three ways:
-- one-shot: `pi -p --model <m> "<brief>" > out.md`
+- one-shot: `pi -p --model <m> @<brief file> > out.md` (pass the brief as a file, not a double-quoted string, so a backticked command inside it is not run by the shell)
 - parallel one-shots: `pi -p … > a.md & pi -p … > b.md & wait`
 - one you do not wait for: an hc pi terminal (SPAWN § Worker) or `nohup pi -p … &`
 
