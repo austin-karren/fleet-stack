@@ -1,6 +1,6 @@
 ---
 name: code-comments
-description: Decide what goes in a code comment, JSDoc, the commit, or an ADR. Use when writing or reviewing a comment, or when tempted to explain a change inside the code.
+description: "Decide what goes in a code comment, JSDoc, the commit, or an ADR. Use when writing or reviewing a comment, or when tempted to explain a change inside the code. Triggers: \"should this be a comment?\", \"add a comment here\", \"document this\"."
 ---
 
 Code **self-describes**: names, types and structure carry the meaning. A comment is the exception, kept for the one thing the code cannot say.
