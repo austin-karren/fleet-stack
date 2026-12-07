@@ -169,7 +169,7 @@ Open PRs fall through review unless someone sweeps them. Each lane sweeps the PR
 
 ## 7c. Fleet language
 
-[`workflow/EVENTS.md`](../workflow/EVENTS.md) is the fleet's glossary (domain-modeling format) and `event.sh` enforces its verbs. The orchestrator owns it: when an event or order uses a word EVENTS.md does not define, or uses a defined word with another meaning, ask the sender which term it means, then either map the word into an existing term's _Avoid_ or add a new term. Edit EVENTS.md before the new verb is used, and tell every lane in one message.
+[`workflow/EVENTS.md`](../workflow/EVENTS.md) is the fleet's glossary (domain-modeling format) and `event.sh` enforces its verbs. The orchestrator owns it: when an event or order uses a word EVENTS.md does not define, or uses a defined word with another meaning, ask the sender which term it means, then either map the word into an existing term's _Avoid_ or add a new term. Edit EVENTS.md before the new verb is used, and tell every lane in one message. A glossary edit that is more than one term is a d-docs lane — a temporary dispatcher spawned with the dispatcher block, briefed with the term and the sender's meaning you already hold, torn down on MERGED; the lane writes EVENTS.md and reports the diff.
 
 ## 8. Comms gate
 
