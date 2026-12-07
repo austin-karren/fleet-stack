@@ -119,7 +119,7 @@ An out-of-scope issue that no lane owns yet. Parent does: board item.
 Args: `<one line>`.
 
 **DONE**:
-A manual session ended, or a research lane finished. The lane sends its result back to the agent it was spawned by: a manual session as a `DONE.md` file (args `<one line>`, path in the body); a research lane as its note (args `<topic> <note path>`).
+A manual session ended, or a research lane or other read-only lane finished. The lane sends its result back to the agent it was spawned by: a manual session as a `DONE.md` file (args `<one line>`, path in the body); a research lane as its note (args `<topic> <note path>`); any other read-only lane with args `<topic> <one-line verdict or path>`.
 _Avoid_: HANDOFF (a handoff takes over a task; DONE only returns context), FINISHED, CLOSED
 
 **NOTE**:
