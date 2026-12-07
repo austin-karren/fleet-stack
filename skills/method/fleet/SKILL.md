@@ -193,7 +193,7 @@ orchestrator). Measurement of **other lanes** is the sweep worker's job; the orc
 
 ## 9a. Judge the router
 
-When the lane model is a router or an auto-picking alias, check on a few heartbeats whether it picks well: sample each lane's recent assistant messages (the session file records the physical model and thinking level), count which physical models ran, and note turns that went wrong (a cheap model on a hard step, a retry, a stale-context error). Report to the user only a pattern or a failure, with numbers. A fixed model needs no judging. Never edit the router's code yourself; tuning notes go to whoever the core pack's README names as its owner, else to the user.
+When the lane model is a router or an auto-picking alias, on a few heartbeats have a d-router-audit read-only lane (defined in "You never build") check whether it picks well: sample each lane's recent assistant messages (the session file records the physical model and thinking level), count which physical models ran, and note turns that went wrong (a cheap model on a hard step, a retry, a stale-context error). Report to the user only a pattern or a failure, with numbers; the orchestrator receives the pattern and numbers, not the raw sample. A fixed model needs no judging. Never edit the router's code yourself; tuning notes go to whoever the core pack's README names as its owner, else to the user.
 
 ## 9b. Orchestrator succession
 
