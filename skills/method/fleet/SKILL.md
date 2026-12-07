@@ -189,7 +189,7 @@ itself with `bin/respawn.sh`. You do not respawn it; you only watch for the HAND
 wait for the successor to come idle. You measure yourself the same way; at the line write
 `orchestrator/HANDOFF.md` yourself and tell the user a successor is needed — a fresh
 `/skill:fleet --name <fleet-name>` resumes from `$FLEET_DIR` (§ 9b; `respawn.sh` refuses the
-orchestrator).
+orchestrator). Measurement of **other lanes** is the sweep worker's job; the orchestrator still measures itself (`context-of.sh` on its own id, or the pane footer).
 
 ## 9a. Judge the router
 
