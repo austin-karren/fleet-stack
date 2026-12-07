@@ -59,6 +59,12 @@ A harness with in-process subagents may use them for a *reader* lane only; a wri
 A lane's worktree is its cwd; a branch with a live worktree is never deleted.
 _Avoid_: agent (ambiguous with the model), pane, session.
 
+### Research lane
+A **lane** that runs the `research` skill: it reads primary sources, writes an ephemeral note
+to a temp folder, and closes with a **DONE** event carrying the note's path. The caller spawns
+it and keeps working; it never reads the sources in the caller's own session.
+_Avoid_: research agent, background research.
+
 ### Sub-orchestrator
 An orchestrator for a group of **dispatchers** past the soft cap (fleet § 3), one space each; it
 holds their tokens and context and escalates only what the user must see.
