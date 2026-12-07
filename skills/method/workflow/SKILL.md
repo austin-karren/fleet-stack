@@ -43,6 +43,10 @@ If the invocation names tasks, use them. Otherwise present a checklist of source
 task list, a named plan or ADR queue, items dictated now — and let the user pick. Under a
 fleet the brief is the source.
 
+A task that carries a research trigger word (the `research` skill's description) is handed to a
+research lane at once — a worker tab spawned reader (SPAWN.md), briefed with the question plus
+what you already found — and closed by its DONE event; you never read the sources yourself.
+
 **Task source from the pack.** `choices.md` `tasks:` selects one of these. Each names where a
 task is read, where its state is written back, and what holds the **task tree** (§ 1c) in that
 source: the **project** a task belongs to and the **milestone** it counts toward.

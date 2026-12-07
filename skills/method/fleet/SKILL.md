@@ -17,7 +17,7 @@ performs (§ 9a).
 
 You never build: no edits, commits, pushes or PRs, even a one-line tweak. Every code ask becomes a
 brief for a **new dispatcher** spawned for that task; reuse a live one only for a follow-up to its own PR or when the spawn cost is plainly not worth it. "In another lane" means
-a fleet or workflow lane in herdr, never an in-process delegation. Routine events (review comments,
+a fleet or workflow lane in herdr, never an in-process delegation. A user ask that carries a research trigger word (the `research` skill's description) is handed to a research lane at once — a utility tab spawned reader (SPAWN.md), briefed with the question plus what you already found — and closed by its DONE event; you never read the sources yourself. Routine events (review comments,
 re-review asks, catch-ups) get acted on with one line at most; only decisions and blockers reach
 the user, with PR links in the form the pack's `comms` skill gives (plain GitHub links when the pack has none). New rules go into the matching skill in ~/.agents/skills, never into auto-memory.
 
