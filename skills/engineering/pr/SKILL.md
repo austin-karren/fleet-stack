@@ -1,6 +1,6 @@
 ---
 name: pr
-description: "Use when writing a PR body."
+description: "Use when the user asks to write or fill in a PR body/description. Triggers: \"write the PR\", \"PR description\", \"fill in the PR body\"."
 metadata:
   credits:
     skill: show-me
