@@ -155,7 +155,7 @@ send `/skill:fleet --name <fleet-name> heartbeat` to the orchestrator's hc addre
 Record the unit names in STATE.md. Timers are transient and die on reboot; re-create them on resume (§ 1). On each heartbeat: drain the inbox (§ 7), check every open
 PR the fleet owns (state, checks, reviews at head, open threads) and act on what moved; chase a
 reviewer who has not answered since the last heartbeat once, by DM. Stay silent when nothing
-changed. Each heartbeat runs the pack's board skill when `choices.md` `board:` names one, and routes the actions it returns. The goal is met when every queue is empty and every fleet PR is MERGED (or has a line
+changed. When a heartbeat needs more than a state snapshot (reading diffs, threads or CI logs to judge a PR), spawn a short-lived d-sweep-read read-only lane (defined above); the orchestrator routes only its one-line verdict. Each heartbeat runs the pack's board skill when `choices.md` `board:` names one, and routes the actions it returns. The goal is met when every queue is empty and every fleet PR is MERGED (or has a line
 saying why not); then stop the three heartbeat timers (`systemctl --user stop fleet-<fleet>-hb-*.timer`) and teardown (§ 10). A heartbeat never replaces a
 watcher for a known wait; it is the backstop. The first off-hours beat after 00:00 local also runs the pack's task sync when `choices.md` `sync:` names one (`workflow/SKILL.md` § 1c), and logs the run in `orchestrator/log.md`.
 
