@@ -236,7 +236,7 @@ separate, explicit step, one branch at a time: for each candidate whose lane is 
 it removes every candidate at once, a live lane's included — a branch with no commits reads
 integrated the moment main moves, so check the lane is gone (`hc get <name>` against the roster)
 before every removal. A worktree whose lane is live is never swept. Local branches from the
-orphan sweep are the user's to prune.
+orphan sweep are the user's to prune. This orphan analysis (listing candidates, reading `wt list --format json`) is a d-teardown read-only lane (defined in "You never build") when the list is non-trivial (more than three candidates) — note d-teardown runs at fleet end when its own worktree could be an orphan, so a reader tab with no worktree is right; the orchestrator confirms each explicit removal.
 
 Order when a lane's branch is torn down, because a lane's worktree is its cwd: kill the lane,
 close its tab or space, then `wt -C "$MAIN" remove "$branch" -D --foreground` (the `--foreground`
