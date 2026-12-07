@@ -1,6 +1,6 @@
 ---
 name: no-claudish
-description: Rules for any message a teammate reads (Slack, Linear, GitHub comments, PR bodies) — link every PR and issue, write short plain sentences instead of "claudish", and put code in backticks. Use whenever drafting or sending one.
+description: "Rules for any message a teammate reads (Slack, Linear, GitHub comments, PR bodies) — link every PR and issue, write short plain sentences instead of \"claudish\", and put code in backticks. Use whenever drafting or sending one. Triggers: \"clean up this message\", \"make this sound human\", \"send this to the team\"."
 ---
 
 # No claudish
