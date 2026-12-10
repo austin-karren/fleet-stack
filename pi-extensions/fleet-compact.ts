@@ -1,18 +1,18 @@
 /**
- * Fleet compaction — this extension owns a fleet lane's compaction end to end: it both
- * *triggers* compaction at 150k and *summarises* from the lane's files.
+ * Compaction — this extension owns compaction end to end: it both *triggers* compaction at 150k
+ * (in any pi session) and *summarises* from a fleet lane's files (in a fleet).
  *
- * 1. Trigger (`agent_settled`): inside a fleet, fire `ctx.compact()` once context has crossed
- *    150000 tokens and the lane goes idle. This is the fleet's 150k auto-compaction rule, in the
+ * 1. Trigger (`agent_settled`): in ANY pi session, fire `ctx.compact()` once context has crossed
+ *    150000 tokens and the session goes idle. This is the 150k auto-compaction rule, in the
  *    extension so it ships with fleet-stack and is model- and router-independent (no per-model
  *    reserve list, no provider/modelId key that differs under the router). It is on `agent_settled`,
- *    not `turn_end`: compacting from turn_end fires mid tool-chain and aborts the lane's run, which
- *    kills its FINISHED event. Outside a fleet it does nothing: pi's own settings-driven compaction
- *    applies unchanged. It fires EVERY time the lane crosses the line, not once: after a compaction
+ *    not `turn_end`: compacting from turn_end fires mid tool-chain and aborts the running run, which
+ *    kills a fleet lane's FINISHED event. The trigger is NOT fleet-scoped (no FLEET_DIR gate); only
+ *    the summary below is. It fires EVERY time the session crosses the line, not once: after a compaction
  *    lands (success or failure) the guard resets, so a second crossing fires again (success:
  *    onComplete + `session_compact`; failure: onError + `session_compact_failed` — the failure path
  *    doubles as a retry).
- * 2. Summarise (`session_before_compact`): when a fleet lane compacts — whether this extension
+ * 2. Summarise (`session_before_compact`, fleet-only): when a fleet lane compacts — whether this extension
  *    triggered it or pi did — replace the transcript summary with one built from the lane's
  *    files (STATE.md, its BRIEF's task queue, its inbox). The method already writes a lane's
  *    living state to disk, so a file-derived summary is deterministic and does not drift the way
@@ -20,8 +20,8 @@
  *    Outside a fleet this does nothing: pi's default summary runs.
  *
  * Shell work goes through pi.exec with argument arrays, never a shell string. Nothing runs in
- * the factory: no timers, no watchers. The agent_settled trigger is kept light (FLEET_DIR check +
- * usage + a previous-token guard + ctx.compact, no exec); the session_before_compact handler logs
+ * the factory: no timers, no watchers. The agent_settled trigger is kept light (usage + a
+ * previous-token guard + ctx.compact, no exec, no gate); the session_before_compact handler logs
  * the compaction when it lands.
  *
  * Install: this file is linked into ~/.pi/agent/extensions/ by install.sh at the repo root, and
@@ -41,7 +41,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 // 20k) land far under 200k after. (README § Compaction has the arithmetic.)
 const COMPACT_AT = 150000;
 
-// Inside a fleet when FLEET_DIR names a real directory (same gate as session_before_compact).
+// Inside a fleet when FLEET_DIR names a real directory. Gates only the file-derived summary
+// (session_before_compact), whose source files exist only in a fleet; the 150k trigger is ungated.
 function inFleet(): boolean {
   const fleetDir = process.env.FLEET_DIR;
   return !!fleetDir && existsSync(fleetDir);
@@ -196,9 +197,10 @@ export default function (pi: ExtensionAPI) {
     previousTokens = null;
   };
   pi.on("agent_settled", (_event, ctx: ExtensionContext) => {
-    if (!inFleet()) return; // Outside a fleet: pi's default settings-driven compaction applies.
     const currentTokens = ctx.getContextUsage()?.tokens ?? null;
     if (currentTokens === null) return;
+    // No fleet gate: the trigger compacts any pi session at 150k. Only the file summary is
+    // fleet-scoped (session_before_compact); outside a fleet pi's default transcript summary runs.
     const wasBelow =
       previousTokens === undefined || previousTokens === null || previousTokens <= COMPACT_AT;
     previousTokens = currentTokens;
@@ -220,20 +222,18 @@ export default function (pi: ExtensionAPI) {
   // A compaction that LANDS, however it was triggered (this extension or pi), resets the guard so a
   // second over-line crossing in the same lane fires again (R66). Symmetric with the failure path.
   pi.on("session_compact", (_event, _ctx) => {
-    if (!inFleet()) return;
     resetGuard();
   });
 
   // A compaction that fails for any reason (a 429, an aborted compaction) also resets the guard, so
   // a live lane still over the line retries on its next settle instead of growing to 200k (R65).
   pi.on("session_compact_failed", (_event, _ctx) => {
-    if (!inFleet()) return;
     resetGuard();
   });
 
   pi.on("session_before_compact", async (event, _ctx) => {
-    const fleetDir = process.env.FLEET_DIR;
-    if (!fleetDir || !existsSync(fleetDir)) return; // Outside a fleet: pi's default summary.
+    if (!inFleet()) return; // Outside a fleet: pi's default transcript summary runs.
+    const fleetDir = process.env.FLEET_DIR as string;
 
     const termId = process.env.HC_TERMINAL_ID;
     if (!termId) return;

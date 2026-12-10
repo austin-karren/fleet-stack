@@ -335,8 +335,8 @@ Three things must change in the move, or the router fails "installable by anothe
    `skills/method/workflow/bin/plan-usage.sh`).
 
 **Compaction**: the 150k auto-compaction trigger lives in the `fleet-compact` pi extension, which
-fires `ctx.compact()` on `agent_settled` (when the lane goes idle) once a lane's context has crossed
-150000 (inside a fleet only). It
+fires `ctx.compact()` on `agent_settled` (when the session goes idle) once context has crossed
+150000 in any pi session (the trigger is not fleet-gated; only the file-derived summary is). It
 is in the extension, not `settings.json`, so it ships with fleet-stack and is model- and
 router-independent (no per-model `reserveTokens` list, no `provider/modelId` key that differs under
 the router). So nothing moves to pi-config for compaction.

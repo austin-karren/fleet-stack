@@ -72,8 +72,8 @@ with another provider `plan-usage.sh` exits 1, the sweep records "plan: unknown"
 ## At the line
 
 pi compacts a lane at 150k tokens. The `fleet-compact` extension fires `ctx.compact()` on
-`agent_settled` (when the lane goes idle) once a lane's context (inside a fleet) has crossed
-150000, and pi finishes the compaction well before 200k (README § Compaction has the mechanism and
+`agent_settled` (when the session goes idle) once context has crossed 150000 (in any pi session,
+not only a fleet lane — only the file-derived summary is fleet-scoped), and pi finishes the compaction well before 200k (README § Compaction has the mechanism and
 the arithmetic — it is the extension, not a `settings.json` reserve, so it is model- and
 router-independent; `agent_settled` not `turn_end`, so compaction runs between tasks and never
 aborts a run). Lanes and orchestrators do **not** hand off for context — the harness compacts them

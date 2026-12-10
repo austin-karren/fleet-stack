@@ -143,10 +143,11 @@ do both, or each skill loads twice.
 
 The fleet relies on pi compacting a lane at ~150k tokens and finishing before 200k, so no lane or
 orchestrator hands off for context. The `fleet-compact` pi extension (`pi-extensions/fleet-compact.ts`,
-linked in by the installer) owns this: on `agent_settled` (when the lane goes idle), inside a fleet
-(`FLEET_DIR` set), it reads `ctx.getContextUsage()` and fires `ctx.compact()` once context has
-crossed 150000 tokens. Outside a fleet it does nothing, so pi's own settings-driven compaction
-applies unchanged. It triggers on `agent_settled`, not `turn_end`: compacting from `turn_end` fires
+linked in by the installer) owns this: on `agent_settled` (when the session goes idle), in **any pi
+session** (the trigger is not fleet-gated), it reads `ctx.getContextUsage()` and fires
+`ctx.compact()` once context has crossed 150000 tokens. Only the file-derived summary is
+fleet-scoped (below); outside a fleet pi's own default transcript summary runs. It triggers on
+`agent_settled`, not `turn_end`: compacting from `turn_end` fires
 mid tool-chain and aborts the lane's run, killing its boundary event, whereas `agent_settled` is the
 final idle boundary, so compaction runs between tasks and never aborts a run. The guard resets after
 a compaction lands on *either* outcome: on success, so the extension is not compact-once and a
