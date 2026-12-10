@@ -30,7 +30,7 @@ $FLEET_DIR/                       ~/.claude/fleets/<fleet-name>/
   bin/event.sh                    copy of workflow/bin/event.sh (sends a verb to the parent's inbox)
   bin/fleet-self.sh               copy of workflow/bin/fleet-self.sh (fleet identity from the hc terminal)
   bin/context-of.sh               copy of workflow/bin/context-of.sh (a lane's context tokens; the sweep)
-  bin/pi-ready.sh bin/pi-send.sh  copies of workflow/bin/ (event.sh and pi-send call these)
+  bin/pi-ready.sh bin/pi-send.sh  copies of workflow/bin/ (the sweep and § 9b succession call these)
   tokens/<token>                  "<holder> <purpose> <ISO>"; standalone: ~/.claude/fleets/standalone-<YYYY-MM-DD>/tokens/
   ROSTER.md                       every live agent this fleet owns (see ROSTER contract)
   orchestrator/NAME HC_ADDR STATE.md HANDOFF.md log.md inbox/ inbox/done/
@@ -233,9 +233,10 @@ Succession is never a context handoff — pi compacts every lane and the orchest
 death, a model switch he wants, his choice (`fleet` § 9b). It is a manual kill-and-respawn the
 user triggers; there is no script.
 
-1. The named successor writes continuity notes by hand into `<kind-path>/HANDOFF.md` (the generic
-   `handoff` skill can structure them), so a fresh session resumes from the folder (STATE.md,
-   HANDOFF.md, the inbox), not a transcript.
+1. The outgoing lane writes continuity notes by hand into `<kind-path>/HANDOFF.md` before it goes
+   (the generic `handoff` skill can structure them); when the lane is already dead, the user
+   writes them. The successor only READS them, so a fresh session resumes from the folder
+   (STATE.md, HANDOFF.md, the inbox), not a transcript.
 2. A `/quit` sent while the agent is busy can be swallowed. Use `hc kill <name>`, then `hc rm <name>`.
 3. Start the successor under the SAME `--name`, labels and cwd as the dispatcher block (fresh
    `pi`, no `--session`). Wait with
