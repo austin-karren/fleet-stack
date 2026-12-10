@@ -148,9 +148,10 @@ linked in by the installer) owns this: on `agent_settled` (when the lane goes id
 crossed 150000 tokens. Outside a fleet it does nothing, so pi's own settings-driven compaction
 applies unchanged. It triggers on `agent_settled`, not `turn_end`: compacting from `turn_end` fires
 mid tool-chain and aborts the lane's run, killing its boundary event, whereas `agent_settled` is the
-final idle boundary, so compaction runs between tasks and never aborts a run. A compaction that
-fails (e.g. a 429) resets the guard, so the lane retries on its next settle instead of growing to
-200k.
+final idle boundary, so compaction runs between tasks and never aborts a run. The guard resets after
+a compaction lands on *either* outcome: on success, so the extension is not compact-once and a
+second crossing in the same lane fires again; on failure (e.g. a 429), so the lane retries on its
+next settle instead of growing to 200k.
 
 The rule is in the extension, not `settings.json`, on purpose. pi *does* let an extension trigger
 compaction at a fixed threshold (`ctx.getContextUsage()` + `ctx.compact()`; see

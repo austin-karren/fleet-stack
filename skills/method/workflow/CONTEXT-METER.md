@@ -85,9 +85,9 @@ own STATE.md and judgement sections), not an iterative summary of a summary.
 
 What the fleet still watches:
 
-- **A lane past 200k is a failed compaction.** If the sweep reads a lane over 200k, pi's
-  settings-driven compaction did not fire or did not land (a misconfigured override, a compaction
-  call killed by a provider error). The sweep reports it as **BLOCKED to the user**, never a
+- **A lane past 200k is a failed compaction.** If the sweep reads a lane over 200k, the
+  `fleet-compact` extension did not fire or the compaction did not land (the extension was not
+  loaded in a pre-change session, a compaction call killed by a provider error). The sweep reports it as **BLOCKED to the user**, never a
   handoff — there is no second-compaction or handoff path to fall back to.
 - **A continuously-busy lane compacts only when it next idles.** Because the trigger is on
   `agent_settled`, a lane kept busy with back-to-back prompts (hc-sent prompts join the running

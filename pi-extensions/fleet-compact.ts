@@ -34,10 +34,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-// The fleet's 150k auto-compaction line. pi runs its between-turn context check after each tool
-// batch, so the peak before compaction is 150000 plus one batch's output (a large read ~20k;
-// measured peak 159124 in the proof), still under 200k; the file summary + keepRecentTokens
-// (pi default 20k) land far under 200k after.
+// The fleet's 150k auto-compaction line. The extension compacts when the lane settles idle
+// (agent_settled) with context past 150000, so the peak before compaction is 150000 plus the work
+// of the settling run (a run with a long tool chain adds more than one read; measured peak ~159166
+// in the two-crossing proof), still under 200k; the file summary + keepRecentTokens (pi default
+// 20k) land far under 200k after. (README § Compaction has the arithmetic.)
 const COMPACT_AT = 150000;
 
 // Inside a fleet when FLEET_DIR names a real directory (same gate as session_before_compact).

@@ -250,7 +250,7 @@ Mapping pine onto herdr spaces and tabs:
 ## Context
 
 v1's context law is explicit where pine's is in code (`2026-12-07-pine.md`): `CONTEXT-METER.md` +
-pi's settings-driven compaction at 150k (no handoff for context). v2 keeps the file-derived model
+the `fleet-compact` extension compacting at 150k (no handoff for context). v2 keeps the file-derived model
 and rejects pine's in-SDK auto-compaction.
 
 - **Compaction = the same lane, shorter memory, repeatable.** The summary is built from the lane's
@@ -294,8 +294,8 @@ and rejects pine's in-SDK auto-compaction.
   (a retry would just fail again).
 - *What moves into the harness*: in v2 the **triggering of compaction** belongs in `fleetd`: it
   watches context per conversation (the sweep job, not an orchestrator session read) and arms a
-  compaction at the line. (v1 no longer self-compacts via a script: pi fires its own
-  settings-driven compaction at 150k; `fleetd` is v2's equivalent trigger owner.)
+  compaction at the line. (v1 no longer self-compacts via a script: the `fleet-compact` extension
+  fires `ctx.compact()` on `agent_settled` at 150k; `fleetd` is v2's equivalent trigger owner.)
   The extension stays the *summary builder* pi calls; `fleetd` owns *when*.
 
 ## Skill repositories

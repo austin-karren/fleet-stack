@@ -180,7 +180,8 @@ Batch per recipient. Routing tables come from the pack's `comms` skill. Read bac
 ## 9. Police context
 
 Every dispatcher and utility worker per CONTEXT-METER, on each of their events. pi compacts the
-orchestrator and every lane on its own at 150k, like any lane (the Part A settings), and finishes
+orchestrator and every lane on its own at 150k, like any lane (via the `fleet-compact` extension,
+which fires `ctx.compact()` on `agent_settled` once context crosses 150000), and finishes
 before 200k; no lane or orchestrator hands off for context. A lane the sweep reads past 200k is a
 failed compaction it reports as BLOCKED to the user, never a handoff (CONTEXT-METER § At the
 line). Measurement of **other lanes** is the sweep worker's job; the orchestrator still measures

@@ -13,7 +13,7 @@ case "$parent" in
 esac
 # A dispatcher logs in its own folder; a worker logs under its dispatcher's workers/<name>.
 cdir="$FLEET_DIR/dispatchers/$child"; [ -d "$cdir" ] || cdir="$pdir/workers/$child"
-# Line 1 is the event verb; read it once (the language guard and the compact check both use it).
+# Line 1 is the event verb; read it once (the language guard uses it).
 first=$(grep -m1 -v '^[[:space:]]*$' "$file")
 # Language guard: line 1 must start with a verb defined in workflow/EVENTS.md (one source).
 lang="${EVENTS_MD:-$HOME/.agents/skills/workflow/EVENTS.md}"
