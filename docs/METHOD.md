@@ -72,7 +72,7 @@ event, because the parent drains its `inbox/` on every wake and moves each handl
 `inbox/done/`. This came from a run where an event sent only as a prompt died with its pane:
 transmitting is not recording.
 
-Event names: `PR-READY`, `MERGED`, `BLOCKED`, `BLOCKED-PROMPT`, `DECISION`, `DRAFT`, `HANDOFF`
+Event names: `PR-READY`, `MERGED`, `BLOCKED`, `BLOCKED-PROMPT`, `DECISION`, `DRAFT`
 and a few more, each five lines or fewer (`EVENTS.md` is the single source; `event.sh` refuses
 a verb it does not define). A dispatcher under a fleet does not ask the user a question. It
 sends `BLOCKED` or `DECISION` and waits. When a real decision surfaces mid-run, the orchestrator
