@@ -8,8 +8,10 @@
  *    reserve list, no provider/modelId key that differs under the router). It is on `agent_settled`,
  *    not `turn_end`: compacting from turn_end fires mid tool-chain and aborts the lane's run, which
  *    kills its FINISHED event. Outside a fleet it does nothing: pi's own settings-driven compaction
- *    applies unchanged. A failed compaction resets the guard (onError + `session_compact_failed`)
- *    so the next settle retries.
+ *    applies unchanged. It fires EVERY time the lane crosses the line, not once: after a compaction
+ *    lands (success or failure) the guard resets, so a second crossing fires again (success:
+ *    onComplete + `session_compact`; failure: onError + `session_compact_failed` — the failure path
+ *    doubles as a retry).
  * 2. Summarise (`session_before_compact`): when a fleet lane compacts — whether this extension
  *    triggered it or pi did — replace the transcript summary with one built from the lane's
  *    files (STATE.md, its BRIEF's task queue, its inbox). The method already writes a lane's
@@ -174,14 +176,21 @@ export default function (pi: ExtensionAPI) {
   // Fire when context is over COMPACT_AT and the lane was NOT already seen above the line last
   // settle — an unknown/first reading (previousTokens undefined/null) counts as below the line, so
   // the FIRST observation above the line also fires. That covers a lane that loads the extension
-  // while already over the line (e.g. after /reload on a live lane past 150k). A lane that stays
-  // above the line after compacting does not re-fire (previousTokens is then the post-compaction
-  // reading, ~50k, below the line). Kept light: no exec here; session_before_compact logs the
-  // compaction when it lands.
+  // while already over the line (e.g. after /reload on a live lane past 150k).
+  //
+  // The extension is NOT compact-once: after a compaction LANDS (success OR failure) the guard is
+  // reset to below-the-line, so the NEXT over-line settle fires again. This matters because right
+  // after a successful compaction getContextUsage() is briefly null and the next run settles
+  // already over the line — without the reset wasBelow would stay false forever and a second
+  // crossing would grow unchecked to the sweep's 200k (the retired compact-once bug). Reset points:
+  // compaction SUCCESS (onComplete + session_compact) and FAILURE (onError + session_compact_failed).
+  // The only moment previousTokens holds an over-line value is a settle that just fired a compaction
+  // we are awaiting; its success/failure callback then clears it. Kept light: no exec here;
+  // session_before_compact logs the compaction when it lands.
   let previousTokens: number | null | undefined;
-  // Reset the guard to "below the line" so the next agent_settled re-fires the trigger. Used when a
-  // compaction fails (onError / session_compact_failed): previousTokens is otherwise the over-line
-  // reading, which would leave the lane growing until the sweep reads 200k with no retry.
+  // Reset the guard to "below the line" so the next agent_settled re-fires the trigger. Called on
+  // every compaction outcome (success and failure) so a second over-line crossing in the same lane
+  // fires a second compaction and a failed one retries, instead of the lane growing to 200k.
   const resetGuard = () => {
     previousTokens = null;
   };
@@ -193,9 +202,11 @@ export default function (pi: ExtensionAPI) {
       previousTokens === undefined || previousTokens === null || previousTokens <= COMPACT_AT;
     previousTokens = currentTokens;
     if (currentTokens <= COMPACT_AT || !wasBelow) return;
-    // Do not await. On failure, reset the guard so the next settle retries (R65).
+    // Do not await. Reset the guard on either outcome so the next over-line settle fires again:
+    // success (R66, not compact-once) and failure (R65, retry).
     ctx.compact({
       onComplete: () => {
+        resetGuard();
         if (ctx.hasUI) ctx.ui.notify("Compaction completed", "info");
       },
       onError: (error) => {
@@ -205,8 +216,15 @@ export default function (pi: ExtensionAPI) {
     });
   });
 
-  // A compaction that fails for any other reason (a 429, an aborted compaction) also resets the
-  // guard, so a live lane still over the line retries on its next settle instead of growing to 200k.
+  // A compaction that LANDS, however it was triggered (this extension or pi), resets the guard so a
+  // second over-line crossing in the same lane fires again (R66). Symmetric with the failure path.
+  pi.on("session_compact", (_event, _ctx) => {
+    if (!inFleet()) return;
+    resetGuard();
+  });
+
+  // A compaction that fails for any reason (a 429, an aborted compaction) also resets the guard, so
+  // a live lane still over the line retries on its next settle instead of growing to 200k (R65).
   pi.on("session_compact_failed", (_event, _ctx) => {
     if (!inFleet()) return;
     resetGuard();
