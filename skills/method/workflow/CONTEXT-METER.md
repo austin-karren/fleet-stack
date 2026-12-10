@@ -89,5 +89,9 @@ What the fleet still watches:
   settings-driven compaction did not fire or did not land (a misconfigured override, a compaction
   call killed by a provider error). The sweep reports it as **BLOCKED to the user**, never a
   handoff — there is no second-compaction or handoff path to fall back to.
+- **A 429 during the summary just retries.** A 429 (or other provider error) while the summary
+  model runs fails that one compaction; the `fleet-compact` extension retries at the next
+  `agent_settled` (`resetGuard` in `onError` and the `session_compact_failed` handler re-fire the
+  trigger), so a failed summary never strands the lane and nothing hands off.
 - A child stuck on a dialog it cannot answer (a pi extension dialog) cannot be prompted at all:
   BLOCKED-PROMPT to the user.
