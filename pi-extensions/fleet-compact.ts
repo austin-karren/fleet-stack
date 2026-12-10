@@ -2,11 +2,14 @@
  * Fleet compaction — this extension owns a fleet lane's compaction end to end: it both
  * *triggers* compaction at 150k and *summarises* from the lane's files.
  *
- * 1. Trigger (`turn_end`): inside a fleet, fire `ctx.compact()` once context crosses 150000
- *    tokens. This is the fleet's 150k auto-compaction rule, in the extension so it ships with
- *    fleet-stack and is model- and router-independent (no per-model reserve list, no
- *    provider/modelId key that differs under the router). Outside a fleet it does nothing: pi's
- *    own settings-driven compaction applies unchanged.
+ * 1. Trigger (`agent_settled`): inside a fleet, fire `ctx.compact()` once context has crossed
+ *    150000 tokens and the lane goes idle. This is the fleet's 150k auto-compaction rule, in the
+ *    extension so it ships with fleet-stack and is model- and router-independent (no per-model
+ *    reserve list, no provider/modelId key that differs under the router). It is on `agent_settled`,
+ *    not `turn_end`: compacting from turn_end fires mid tool-chain and aborts the lane's run, which
+ *    kills its FINISHED event. Outside a fleet it does nothing: pi's own settings-driven compaction
+ *    applies unchanged. A failed compaction resets the guard (onError + `session_compact_failed`)
+ *    so the next settle retries.
  * 2. Summarise (`session_before_compact`): when a fleet lane compacts — whether this extension
  *    triggered it or pi did — replace the transcript summary with one built from the lane's
  *    files (STATE.md, its BRIEF's task queue, its inbox). The method already writes a lane's
@@ -15,9 +18,9 @@
  *    Outside a fleet this does nothing: pi's default summary runs.
  *
  * Shell work goes through pi.exec with argument arrays, never a shell string. Nothing runs in
- * the factory: no timers, no watchers. turn_end is kept light (FLEET_DIR check + usage + a
- * previous-token guard + ctx.compact, no exec); the session_before_compact handler logs the
- * compaction when it lands.
+ * the factory: no timers, no watchers. The agent_settled trigger is kept light (FLEET_DIR check +
+ * usage + a previous-token guard + ctx.compact, no exec); the session_before_compact handler logs
+ * the compaction when it lands.
  *
  * Install: this file is linked into ~/.pi/agent/extensions/ by install.sh at the repo root, and
  * is listed in package.json pi.extensions. Reload after an edit with /reload.
@@ -160,16 +163,29 @@ function summaryFromFiles(
 }
 
 export default function (pi: ExtensionAPI) {
-  // Trigger: fire ctx.compact() once per above-the-line stretch. We fire when the context is over
-  // COMPACT_AT and the lane was NOT already seen above the line last turn — an unknown/first
-  // reading (previousTokens undefined/null) counts as below the line, so the FIRST observation
-  // above the line also fires. That covers a lane that loads the extension while already over the
-  // line (e.g. after /reload on a live lane past 150k), which a clean <=->> step would miss. A
-  // lane that stays above the line after compacting does not re-fire (previousTokens is then the
-  // post-compaction reading, ~50k, below the line). Kept light: no exec on the turn_end path; the
-  // session_before_compact handler logs the compaction when it lands.
+  // Trigger: fire ctx.compact() once per above-the-line stretch, on `agent_settled` — NOT
+  // `turn_end`. turn_end fires mid tool-chain, between a turn and the next; calling ctx.compact()
+  // there aborts the lane's running run (stopReason aborted), so compaction lands but the lane's
+  // FINISHED/boundary event is never sent and a fleet lane dies mid-task. agent_settled is the
+  // final idle boundary (ctx.isIdle() is true; an aborted run still reaches it): the run and its
+  // whole tool chain have completed naturally and the lane is between tasks, so compaction never
+  // aborts anything and no resume is needed (the finished turn already emitted its event).
+  //
+  // Fire when context is over COMPACT_AT and the lane was NOT already seen above the line last
+  // settle — an unknown/first reading (previousTokens undefined/null) counts as below the line, so
+  // the FIRST observation above the line also fires. That covers a lane that loads the extension
+  // while already over the line (e.g. after /reload on a live lane past 150k). A lane that stays
+  // above the line after compacting does not re-fire (previousTokens is then the post-compaction
+  // reading, ~50k, below the line). Kept light: no exec here; session_before_compact logs the
+  // compaction when it lands.
   let previousTokens: number | null | undefined;
-  pi.on("turn_end", (_event, ctx: ExtensionContext) => {
+  // Reset the guard to "below the line" so the next agent_settled re-fires the trigger. Used when a
+  // compaction fails (onError / session_compact_failed): previousTokens is otherwise the over-line
+  // reading, which would leave the lane growing until the sweep reads 200k with no retry.
+  const resetGuard = () => {
+    previousTokens = null;
+  };
+  pi.on("agent_settled", (_event, ctx: ExtensionContext) => {
     if (!inFleet()) return; // Outside a fleet: pi's default settings-driven compaction applies.
     const currentTokens = ctx.getContextUsage()?.tokens ?? null;
     if (currentTokens === null) return;
@@ -177,12 +193,23 @@ export default function (pi: ExtensionAPI) {
       previousTokens === undefined || previousTokens === null || previousTokens <= COMPACT_AT;
     previousTokens = currentTokens;
     if (currentTokens <= COMPACT_AT || !wasBelow) return;
-    // Do not await; a failed trigger must not throw out of turn_end.
+    // Do not await. On failure, reset the guard so the next settle retries (R65).
     ctx.compact({
+      onComplete: () => {
+        if (ctx.hasUI) ctx.ui.notify("Compaction completed", "info");
+      },
       onError: (error) => {
+        resetGuard();
         if (ctx.hasUI) ctx.ui.notify(`Compaction failed: ${error.message}`, "error");
       },
     });
+  });
+
+  // A compaction that fails for any other reason (a 429, an aborted compaction) also resets the
+  // guard, so a live lane still over the line retries on its next settle instead of growing to 200k.
+  pi.on("session_compact_failed", (_event, _ctx) => {
+    if (!inFleet()) return;
+    resetGuard();
   });
 
   pi.on("session_before_compact", async (event, _ctx) => {
