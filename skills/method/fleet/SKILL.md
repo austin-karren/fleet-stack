@@ -51,9 +51,8 @@ only the user naming a successor does. When the user names this session, run § 
 
 **Starting a new fleet.** Otherwise create the layout in SPAWN.md: copy `workflow/LAWS.md` →
 `LAWS.md`, `workflow/BRIEF-common.md` → `BRIEF-common.md` (fill every `<...>`), and
-`workflow/bin/{event,handoff,fleet-self,context-of,compact-wait,respawn,pi-ready,pi-send}.sh` →
-`bin/` (event.sh finds `context-of.sh` and `compact-wait.sh` beside itself, and `fleet-handoff`
-calls `bin/respawn.sh`, so an incomplete copy makes compact-once no-op and the handoff fail);
+`workflow/bin/{event,fleet-self,context-of,pi-ready,pi-send}.sh` →
+`bin/` (the sweep calls `context-of.sh` to measure a lane, so an incomplete copy blinds it);
 write `orchestrator/NAME` (your agent
 name, `<fleet-name>-orchestrator`), `orchestrator/HC_ADDR` (your hc address, `$HC_TERMINAL_ID`),
 `ROSTER.md` (your own row) and `orchestrator/STATE.md` (the lane model, from the core pack's
@@ -100,10 +99,10 @@ hourly DIGEST sent only on change.
 As tabs of the project's parent space (SPAWN.md § Utility workers), start the **runner worker**
 only when the pack's `stage:` is `shared-machine` (5-minute beat for its cap poll; sole git actor
 in the main checkout) and always the **sweep worker** (30-minute beat: CONTEXT-METER over every child, plan usage via `plan-usage.sh` (RED at 90%), blocked
-agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges), running the lane model, or the core pack's Worker model when named, or `sweep_model:` when named (precedence `sweep_model:` > Worker model > lane model). When a child is over the line
-(`context-of.sh` above `compact_at`) and its `<lane>/COMPACTED` marker already exists, it has
-compacted once already: the sweep tells that lane to run `/skill:fleet-handoff` (pi-send.sh), so
-the second crossing becomes a handoff, not a second compaction (CONTEXT-METER § At the line).
+agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges), running the lane model, or the core pack's Worker model when named, or `sweep_model:` when named (precedence `sweep_model:` > Worker model > lane model). pi compacts each child on its
+own at 150k; the sweep just measures. When a child is past 200k (`context-of.sh` over 200000),
+pi's compaction failed to fire or land: the sweep reports it as BLOCKED to the user, never a
+handoff (CONTEXT-METER § At the line).
 Add any utility worker the pack's `comms` or stage skills name. All utility workers except the runner are briefed as readers.
 
 ## 4a. Permanent lanes
@@ -139,7 +138,7 @@ Drain `orchestrator/inbox/` on every wake; move handled files to `inbox/done/`.
 - **DECISION** → hold that dispatcher; run `/skill:grill-with-docs`; answer by prompt; log it.
 - **UI events** (PR-READY and DONE that carry screenshots; a WALK result) carry the PR's `## Screenshots` URL (plus any tracker or artifact link from the `ui-pr-screenshots` toolkit); report that link to the user, never a folder path. **ARTIFACT** `<id> <html path>` comes only for a feature-branch supplement (`ui-pr-screenshots`) → publish it, link it as an `Also:` line in the PR, DM per the pack's `comms` skill.
 - **Manual-review links** (from the runner, or any lane when the user is walking): a localhost or tailnet URL for a stage or branch, or any link the user will open by hand → report the link to the user at once, as the link itself (localhost and tailscale both). Never a folder path. The runner reports the stage URL and commit when it switches a stage for a walk.
-- **DRAFT** → § 8. **HANDOFF** → CONTEXT-METER succession (SPAWN.md).
+- **DRAFT** → § 8.
 Speak to the user only on events; a gate that needs the user ends the turn red, and red also pings the user through the channel the pack's `comms` skill names (none: the chat alone).
 
 ## 7a. Heartbeat until the goal is met
@@ -180,16 +179,13 @@ Batch per recipient. Routing tables come from the pack's `comms` skill. Read bac
 
 ## 9. Police context
 
-Every dispatcher and utility worker per CONTEXT-METER, on each of their events. At the line
-(`compact_at:`, default 150000), `bin/event.sh` compacts the sender once automatically after a
-boundary verb; a second crossing is a handoff, never a second compaction (pi's summaries are
-iterative and drift). A lane hands itself off: it runs `/skill:fleet-handoff`, which writes its
-judgement, records its own `dispatchers/<d>/HANDOFF.md` through `bin/handoff.sh`, and respawns
-itself with `bin/respawn.sh`. You do not respawn it; you only watch for the HANDOFF event and
-wait for the successor to come idle. You measure yourself the same way; at the line write
-`orchestrator/HANDOFF.md` yourself and tell the user a successor is needed — a fresh
-`/skill:fleet --name <fleet-name>` resumes from `$FLEET_DIR` (§ 9b; `respawn.sh` refuses the
-orchestrator). Measurement of **other lanes** is the sweep worker's job; the orchestrator still measures itself (`context-of.sh` on its own id, or the pane footer).
+Every dispatcher and utility worker per CONTEXT-METER, on each of their events. pi compacts the
+orchestrator and every lane on its own at 150k, like any lane (the Part A settings), and finishes
+before 200k; no lane or orchestrator hands off for context. A lane the sweep reads past 200k is a
+failed compaction it reports as BLOCKED to the user, never a handoff (CONTEXT-METER § At the
+line). Measurement of **other lanes** is the sweep worker's job; the orchestrator still measures
+itself (`context-of.sh` on its own id, or the pane footer) and is compacted in place the same way.
+Orchestrator succession is a separate, user-named act (§ 9b), never a context handoff.
 
 ## 9a. Judge the router
 
@@ -197,8 +193,11 @@ When the lane model is a router or an auto-picking alias, on a few heartbeats ha
 
 ## 9b. Orchestrator succession
 
-Runs only when the user names this terminal the successor (§ 1). Do every step; the roster is
-not handed over until the sidebar is right too.
+This is the **only** succession path, and it runs **only when the user names** this terminal the
+successor (§ 1) — process death, a model switch he wants, his choice. There is no automatic
+context-handoff path: pi compacts the orchestrator in place at 150k like any lane, so succession
+is always a user act, never triggered by context. Do every step by hand (the old respawn script
+is gone); the roster is not handed over until the sidebar is right too.
 
 1. Log the grant first: append to `orchestrator/log.md` the user's words, the time, the old
    address and this one (`$HC_TERMINAL_ID`).
