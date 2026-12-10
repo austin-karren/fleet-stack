@@ -143,12 +143,17 @@ do both, or each skill loads twice.
 
 The fleet relies on pi compacting a lane at ~150k tokens and finishing before 200k, so no lane or
 orchestrator hands off for context. The `fleet-compact` pi extension (`pi-extensions/fleet-compact.ts`,
-linked in by the installer) owns this: on `turn_end`, inside a fleet (`FLEET_DIR` set), it reads
-`ctx.getContextUsage()` and fires `ctx.compact()` once context first crosses 150000 tokens.
-Outside a fleet it does nothing, so pi's own settings-driven compaction applies unchanged.
+linked in by the installer) owns this: on `agent_settled` (when the lane goes idle), inside a fleet
+(`FLEET_DIR` set), it reads `ctx.getContextUsage()` and fires `ctx.compact()` once context has
+crossed 150000 tokens. Outside a fleet it does nothing, so pi's own settings-driven compaction
+applies unchanged. It triggers on `agent_settled`, not `turn_end`: compacting from `turn_end` fires
+mid tool-chain and aborts the lane's run, killing its boundary event, whereas `agent_settled` is the
+final idle boundary, so compaction runs between tasks and never aborts a run. A compaction that
+fails (e.g. a 429) resets the guard, so the lane retries on its next settle instead of growing to
+200k.
 
 The rule is in the extension, not `settings.json`, on purpose. pi *does* let an extension trigger
-compaction at a fixed threshold (`ctx.getContextUsage()` + `ctx.compact()` on `turn_end`; see
+compaction at a fixed threshold (`ctx.getContextUsage()` + `ctx.compact()`; see
 `examples/extensions/trigger-compact.ts`), and putting it there means:
 
 - it **ships with fleet-stack** — every install gets the 150k rule by installing the extension,
@@ -159,10 +164,11 @@ compaction at a fixed threshold (`ctx.getContextUsage()` + `ctx.compact()` on `t
   model the router later chooses (a new lead, a step-up target) and fires late (at `window - 16384`)
   on it. A token count checked in the extension is the same on every model and window.
 
-The arithmetic that keeps a run under 200k: pi runs its context check **between turns**, after
-each tool batch, so compaction fires at the first turn whose end is past 150000 — the peak is
-150000 plus one tool batch's output (a large read can add ~20k; the proof run peaked at 159124),
-still under 200k. After compaction the context is the `fleet-compact` file summary (small, built
+The arithmetic that keeps a run under 200k: the extension compacts when the lane settles idle with
+context past 150000, so the peak is 150000 plus the work of the run whose settle crossed the line
+(a run with a long tool chain can add more than a single read; report the measured mid-chain peak
+from the proof), still under 200k in the tested runs. After compaction the context is the
+`fleet-compact` file summary (small, built
 from the lane's files, not its transcript) plus `keepRecentTokens` (pi's default 20k), far under
 200k.
 
