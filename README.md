@@ -141,46 +141,30 @@ do both, or each skill loads twice.
 
 ### Compaction
 
-The fleet relies on pi compacting a lane on its own at ~150k tokens and finishing before 200k, so
-no lane or orchestrator hands off for context. pi compacts when
-`contextTokens > contextWindow - reserveTokens`, so a fixed 150k start needs
-`reserveTokens = contextWindow - 150000` per window size. That rule lives in
-`~/.pi/agent/settings.json` under `compaction.modelOverrides`, keyed by the **physical**
-`provider/modelId` the router picks (not the virtual `router/auto`). Every claude-code model a
-fleet lane or worker runs on has a 1M window, so each gets `"reserveTokens": 850000`
-(`1000000 - 150000`):
+The fleet relies on pi compacting a lane at ~150k tokens and finishing before 200k, so no lane or
+orchestrator hands off for context. The `fleet-compact` pi extension (`pi-extensions/fleet-compact.ts`,
+linked in by the installer) owns this: on `turn_end`, inside a fleet (`FLEET_DIR` set), it reads
+`ctx.getContextUsage()` and fires `ctx.compact()` once context first crosses 150000 tokens.
+Outside a fleet it does nothing, so pi's own settings-driven compaction applies unchanged.
 
-```json
-"compaction": {
-  "enabled": true,
-  "keepRecentTokens": 20000,
-  "modelOverrides": {
-    "claude-code/claude-opus-5-5":   { "reserveTokens": 850000 },
-    "claude-code/claude-opus-5":     { "reserveTokens": 850000 },
-    "claude-code/claude-opus-4-8":   { "reserveTokens": 850000 },
-    "claude-code/claude-opus-4-7":   { "reserveTokens": 850000 },
-    "claude-code/claude-opus-4-6":   { "reserveTokens": 850000 },
-    "claude-code/claude-sonnet-5-5": { "reserveTokens": 850000 },
-    "claude-code/claude-sonnet-5":   { "reserveTokens": 850000 },
-    "claude-code/claude-sonnet-4-6": { "reserveTokens": 850000 },
-    "claude-code/claude-haiku-5-5":  { "reserveTokens": 850000 }
-  }
-}
-```
+The rule is in the extension, not `settings.json`, on purpose. pi *does* let an extension trigger
+compaction at a fixed threshold (`ctx.getContextUsage()` + `ctx.compact()` on `turn_end`; see
+`examples/extensions/trigger-compact.ts`), and putting it there means:
 
-(`claude-haiku-4-5` has a 200k window and is never a compaction target for the fleet, so it is
-omitted and keeps pi's ordinary reserve.)
+- it **ships with fleet-stack** — every install gets the 150k rule by installing the extension,
+  with nothing to copy into a personal `settings.json`;
+- it is **model- and router-independent** — a settings-based trigger needs
+  `compaction.modelOverrides` with a `reserveTokens = contextWindow - 150000` entry per model,
+  keyed by the *physical* `provider/modelId` the router picks; that list silently misses any
+  model the router later chooses (a new lead, a step-up target) and fires late (at `window - 16384`)
+  on it. A token count checked in the extension is the same on every model and window.
 
-This lives in settings.json, not a pi extension, because no pi extension API sets the compaction
-threshold: `session_before_compact` only fires *after* the settings-driven trigger, and the only
-settings accessor, `pi.getSettings()`, is read-only (no setter). So the 150k rule has to be in
-settings.json, and this is where fleet-stack records what to set.
-
-The arithmetic that keeps a run under 200k: compaction starts just over 150k; the summary call
-replaces the summarized span; `keepRecentTokens` keeps ~20k of recent turns; the
-`fleet-compact`-derived summary is small because it comes from the lane's files, not its
-transcript. The peak just before compaction is 150k plus one turn's overshoot (well under 200k on
-tested runs); after compaction the context is the summary plus ~20k, far under 200k.
+The arithmetic that keeps a run under 200k: pi runs its context check **between turns**, after
+each tool batch, so compaction fires at the first turn whose end is past 150000 — the peak is
+150000 plus one tool batch's output (a large read can add ~20k; the proof run peaked at 159124),
+still under 200k. After compaction the context is the `fleet-compact` file summary (small, built
+from the lane's files, not its transcript) plus `keepRecentTokens` (pi's default 20k), far under
+200k.
 
 ### Claude Code (untested)
 

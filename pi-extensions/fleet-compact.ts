@@ -1,12 +1,23 @@
 /**
- * Fleet compaction — when a fleet lane compacts, summarise from the lane's files, not the
- * transcript. The method already writes a lane's living state to disk (STATE.md, its BRIEF's
- * task queue, its inbox). A compaction summary built from those files is deterministic and does
- * not drift the way pi's iterative transcript summaries do (pi `docs/compaction.md` §
- * "repeated compactions"). Outside a fleet this extension does nothing: pi's default summary runs.
+ * Fleet compaction — this extension owns a fleet lane's compaction end to end: it both
+ * *triggers* compaction at 150k and *summarises* from the lane's files.
+ *
+ * 1. Trigger (`turn_end`): inside a fleet, fire `ctx.compact()` once context crosses 150000
+ *    tokens. This is the fleet's 150k auto-compaction rule, in the extension so it ships with
+ *    fleet-stack and is model- and router-independent (no per-model reserve list, no
+ *    provider/modelId key that differs under the router). Outside a fleet it does nothing: pi's
+ *    own settings-driven compaction applies unchanged.
+ * 2. Summarise (`session_before_compact`): when a fleet lane compacts — whether this extension
+ *    triggered it or pi did — replace the transcript summary with one built from the lane's
+ *    files (STATE.md, its BRIEF's task queue, its inbox). The method already writes a lane's
+ *    living state to disk, so a file-derived summary is deterministic and does not drift the way
+ *    pi's iterative transcript summaries do (pi `docs/compaction.md` § "repeated compactions").
+ *    Outside a fleet this does nothing: pi's default summary runs.
  *
  * Shell work goes through pi.exec with argument arrays, never a shell string. Nothing runs in
- * the factory: no timers, no watchers. The handler fires only when pi compacts.
+ * the factory: no timers, no watchers. turn_end is kept light (FLEET_DIR check + usage + a
+ * previous-token guard + ctx.compact, no exec); the session_before_compact handler logs the
+ * compaction when it lands.
  *
  * Install: this file is linked into ~/.pi/agent/extensions/ by install.sh at the repo root, and
  * is listed in package.json pi.extensions. Reload after an edit with /reload.
@@ -16,7 +27,19 @@ import { existsSync, readdirSync, readFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+
+// The fleet's 150k auto-compaction line. pi runs its between-turn context check after each tool
+// batch, so the peak before compaction is 150000 plus one batch's output (a large read ~20k;
+// measured peak 159124 in the proof), still under 200k; the file summary + keepRecentTokens
+// (pi default 20k) land far under 200k after.
+const COMPACT_AT = 150000;
+
+// Inside a fleet when FLEET_DIR names a real directory (same gate as session_before_compact).
+function inFleet(): boolean {
+  const fleetDir = process.env.FLEET_DIR;
+  return !!fleetDir && existsSync(fleetDir);
+}
 
 const home = homedir();
 const here = dirname(fileURLToPath(import.meta.url));
@@ -137,6 +160,27 @@ function summaryFromFiles(
 }
 
 export default function (pi: ExtensionAPI) {
+  // Trigger: fire ctx.compact() once, when context first crosses COMPACT_AT. Tracking the
+  // previous reading means a lane that stays above the line after compacting does not re-fire
+  // every turn (only a <= -> > crossing fires). Kept light: no exec on the turn_end path; the
+  // session_before_compact handler logs the compaction when it lands.
+  let previousTokens: number | null | undefined;
+  pi.on("turn_end", (_event, ctx: ExtensionContext) => {
+    if (!inFleet()) return; // Outside a fleet: pi's default settings-driven compaction applies.
+    const currentTokens = ctx.getContextUsage()?.tokens ?? null;
+    if (currentTokens === null) return;
+    const crossed =
+      previousTokens !== undefined && previousTokens !== null && previousTokens <= COMPACT_AT;
+    previousTokens = currentTokens;
+    if (!crossed || currentTokens <= COMPACT_AT) return;
+    // Do not await; a failed trigger must not throw out of turn_end.
+    ctx.compact({
+      onError: (error) => {
+        if (ctx.hasUI) ctx.ui.notify(`Compaction failed: ${error.message}`, "error");
+      },
+    });
+  });
+
   pi.on("session_before_compact", async (event, _ctx) => {
     const fleetDir = process.env.FLEET_DIR;
     if (!fleetDir || !existsSync(fleetDir)) return; // Outside a fleet: pi's default summary.
