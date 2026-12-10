@@ -154,6 +154,11 @@ a compaction lands on *either* outcome: on success, so the extension is not comp
 second crossing in the same lane fires again; on failure (e.g. a 429), so the lane retries on its
 next settle instead of growing to 200k.
 
+A lane that loads the extension while **already** over the line (via `/reload` or a restart)
+compacts on its **next settle**, not at reload — `/reload` is not a model turn, so `agent_settled`
+has not fired. To compact an idle over-the-line lane now, send it a one-line prompt (any short
+message): the nudge ends a turn, `agent_settled` fires, and it compacts.
+
 The rule is in the extension, not `settings.json`, on purpose. pi *does* let an extension trigger
 compaction at a fixed threshold (`ctx.getContextUsage()` + `ctx.compact()`; see
 `examples/extensions/trigger-compact.ts`), and putting it there means:

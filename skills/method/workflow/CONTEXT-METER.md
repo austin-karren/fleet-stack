@@ -93,6 +93,10 @@ What the fleet still watches:
   `agent_settled`, a lane kept busy with back-to-back prompts (hc-sent prompts join the running
   run, so the lane never settles) does not compact until it next goes idle; if it crosses 200k
   first the sweep reports it **BLOCKED** (the existing backstop).
+- **A reloaded over-the-line lane compacts on its next settle.** A lane that loads the extension
+  while already over the line (`/reload` or restart) does not compact at reload — `/reload` is not a
+  model turn, so `agent_settled` never fired. To compact an idle over-the-line lane now, send it a
+  one-line prompt (the nudge): the turn ends, `agent_settled` fires, it compacts.
 - **A 429 during the summary just retries.** A 429 (or other provider error) while the summary
   model runs fails that one compaction; the `fleet-compact` extension retries at the next
   `agent_settled` (`resetGuard` in `onError` and the `session_compact_failed` handler re-fire the
