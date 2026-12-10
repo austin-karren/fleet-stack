@@ -160,19 +160,23 @@ function summaryFromFiles(
 }
 
 export default function (pi: ExtensionAPI) {
-  // Trigger: fire ctx.compact() once, when context first crosses COMPACT_AT. Tracking the
-  // previous reading means a lane that stays above the line after compacting does not re-fire
-  // every turn (only a <= -> > crossing fires). Kept light: no exec on the turn_end path; the
+  // Trigger: fire ctx.compact() once per above-the-line stretch. We fire when the context is over
+  // COMPACT_AT and the lane was NOT already seen above the line last turn — an unknown/first
+  // reading (previousTokens undefined/null) counts as below the line, so the FIRST observation
+  // above the line also fires. That covers a lane that loads the extension while already over the
+  // line (e.g. after /reload on a live lane past 150k), which a clean <=->> step would miss. A
+  // lane that stays above the line after compacting does not re-fire (previousTokens is then the
+  // post-compaction reading, ~50k, below the line). Kept light: no exec on the turn_end path; the
   // session_before_compact handler logs the compaction when it lands.
   let previousTokens: number | null | undefined;
   pi.on("turn_end", (_event, ctx: ExtensionContext) => {
     if (!inFleet()) return; // Outside a fleet: pi's default settings-driven compaction applies.
     const currentTokens = ctx.getContextUsage()?.tokens ?? null;
     if (currentTokens === null) return;
-    const crossed =
-      previousTokens !== undefined && previousTokens !== null && previousTokens <= COMPACT_AT;
+    const wasBelow =
+      previousTokens === undefined || previousTokens === null || previousTokens <= COMPACT_AT;
     previousTokens = currentTokens;
-    if (!crossed || currentTokens <= COMPACT_AT) return;
+    if (currentTokens <= COMPACT_AT || !wasBelow) return;
     // Do not await; a failed trigger must not throw out of turn_end.
     ctx.compact({
       onError: (error) => {
