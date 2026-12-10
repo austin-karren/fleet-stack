@@ -19,8 +19,7 @@ repo goes in the pack.
 - No force-push, including `--force-with-lease`. Catch up with `git merge origin/<base branch>`;
   undo with a new commit. One command per tool call (LAW 8).
 - PR review sweep: on every heartbeat, one SWEEP event with one row per open PR you own.
-- Context: `bin/event.sh` compacts you once automatically at the first boundary event past the
-  line (`compact_at:`, default 150000). When the sweep tells you a second crossing has come, run
-  `/skill:fleet-handoff`: write your judgement sections, then it calls `handoff.sh` and respawns
-  you (CONTEXT-METER § At the line).
+- Context: pi compacts you on its own at 150k and finishes before 200k; you never hand off for
+  context. Keep your STATE.md and judgement sections current, because the `fleet-compact`
+  summary comes from your files (CONTEXT-METER § At the line).
 - <one line per fleet-specific rule the user set; delete this line when there are none>

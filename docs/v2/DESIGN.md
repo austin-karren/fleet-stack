@@ -250,8 +250,8 @@ Mapping pine onto herdr spaces and tabs:
 ## Context
 
 v1's context law is explicit where pine's is in code (`2026-12-07-pine.md`): `CONTEXT-METER.md` +
-`compact_at:` + handoff-on-second-crossing. v2 keeps the file-derived model and rejects pine's
-in-SDK auto-compaction.
+pi's settings-driven compaction at 150k (no handoff for context). v2 keeps the file-derived model
+and rejects pine's in-SDK auto-compaction.
 
 - **Compaction = the same lane, shorter memory, repeatable.** The summary is built from the lane's
   files (STATE.md with its `## Decisions in force` section, the BRIEF's queue, the inbox), not the
@@ -261,7 +261,7 @@ in-SDK auto-compaction.
   compactions"). `fleetd` arms each compaction (the sweep job); the extension builds the summary.
 - **Handoff = a thread moves to a new lane with a brief.** This is a separate mechanism from
   compaction, for when a lane should be replaced rather than shortened: a HANDOFF is written and a
-  fresh lane resumes from the brief (v1 `fleet-handoff`). It is not "the second compaction".
+  fresh lane resumes from the brief. It is not "the second compaction".
 - **Succession = process death only.** A lane (or the project agent) that dies is replaced; its
   files are its memory. No script respawns on a context threshold.
 
@@ -292,10 +292,10 @@ in-SDK auto-compaction.
   passes the flag to a `pi` whose extension failed to load or is not installed, **that pi does not
   start**; `fleetd` treats a start failure as an **install error**, logs it, and does **not** retry
   (a retry would just fail again).
-- *What moves into the harness*: the **triggering and self-compaction orchestration** now in
-  `event.sh`'s `maybe_compact`/`compact-wait.sh` (the detached waiter, the COMPACTED marker, the
-  per-lane lock, the decisions-prompt step) belongs in `fleetd`: it watches context per
-  conversation (the sweep job, not an orchestrator session read) and arms a compaction at the line.
+- *What moves into the harness*: in v2 the **triggering of compaction** belongs in `fleetd`: it
+  watches context per conversation (the sweep job, not an orchestrator session read) and arms a
+  compaction at the line. (v1 no longer self-compacts via a script: pi fires its own
+  settings-driven compaction at 150k; `fleetd` is v2's equivalent trigger owner.)
   The extension stays the *summary builder* pi calls; `fleetd` owns *when*.
 
 ## Skill repositories
@@ -334,9 +334,10 @@ Three things must change in the move, or the router fails "installable by anothe
    in fleet-stack it resolves relative to the repo (that script already lives at
    `skills/method/workflow/bin/plan-usage.sh`).
 
-**Compaction**: there is **no compaction setting in pi-config to move** — `settings.json` has no
-`compaction` key, and the `compact_at:` default and context-meter thresholds already live in
-fleet-stack. So nothing moves for compaction; it is named here only to record that it was checked.
+**Compaction**: the 150k auto-compaction trigger lives in `settings.json`'s `compaction.modelOverrides`
+(keyed by the physical `provider/modelId`, `reserveTokens = contextWindow - 150000`), because no pi
+extension API sets the compaction threshold. fleet-stack's README records what to set; the live rule is
+personal per-machine config in `~/.pi/agent/settings.json` and its tracked copy in pi-config.
 
 **Stays in pi-config** (personal, per-machine): `settings.json` default model, the MCP server list
 (`mcp.json`, servers only; `pi-config/README.md:17`), and credentials/caches never shared —

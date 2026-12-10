@@ -182,19 +182,18 @@ spawn it. "It was quicker myself" is the failure, not an exception.
 _Avoid_: guideline, reminder.
 
 ### Boundary event
-An **event** whose verb ends a unit of work — `MERGED`, `PR-READY`, `NOTE`, `WALK`, `DONE`. The
-only moment `bin/event.sh` checks **the line** and may compact a lane, because a lane is safe to
-compact between units of work, not mid-step. Other verbs (`BLOCKED` and the rest) are not
-boundary events and trigger no compaction.
+An **event** whose verb ends a unit of work — `MERGED`, `PR-READY`, `NOTE`, `WALK`, `DONE`. A
+natural resume point for a lane; it no longer triggers compaction (pi compacts a lane on its own
+at 150k, not at a boundary). Other verbs (`BLOCKED` and the rest) are not boundary events.
 _Avoid_: checkpoint, milestone (a task-tree level), stopping point.
 
 ### The line
-The context-token count at which a lane compacts once and then hands off: the `compact_at:`
-value the core pack's README `## Preferences` names (default 150000), cached once per fleet into
-`orchestrator/STATE.md`. A token count, not a percentage, so it is read the same way on any
-window (`bin/context-of.sh`). First crossing at a **boundary event** compacts once; a second
-crossing hands off (CONTEXT-METER.md).
-_Avoid_: threshold, 50 percent, cap (a token-age cap is different), limit.
+The context-token count at which pi compacts a lane on its own: 150k tokens, set in
+`~/.pi/agent/settings.json` (`compaction.modelOverrides`, `reserveTokens = contextWindow - 150000`).
+A token count, not a percentage, read the same way on any window (`bin/context-of.sh`). pi finishes
+the compaction before 200k; a lane the sweep reads past 200k is a failed compaction, reported as
+BLOCKED to the user, never a handoff (CONTEXT-METER.md).
+_Avoid_: threshold, cap (a token-age cap is different), limit.
 
 ### Homonym: merge lane
 "Merge lane" in a team's chat is their word for merge order among humans and stays; a **lane**

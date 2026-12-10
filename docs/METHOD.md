@@ -170,9 +170,11 @@ A beat with no change says nothing. Timers live outside the agents (systemd user
 because loops inside an orchestrator died with it.
 
 **Context is policed from outside.** Parents measure children from the session transcript's
-last usage record. At 50 percent the parent compacts the child once or hands it off: the child
-writes its own handoff file, a successor starts in the same space under the same name, and
-nothing re-points; workers keep talking to the same name.
+last usage record. pi compacts each child on its own at 150k and finishes before 200k, so no
+lane hands off for context; a child past 200k is a failed compaction the sweep reports as
+BLOCKED to the user. A successor is a separate, user-named act (process death, a model switch he
+wants): it starts in the same space under the same name, and nothing re-points; workers keep
+talking to the same name.
 
 ## 9. Comms
 
