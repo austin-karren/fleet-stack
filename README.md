@@ -139,6 +139,49 @@ commands, and links nothing into `~/.agents`, so the fleet scripts and packs are
 for reading the method or using the engineering skills; to run a fleet, use the installer. Do not
 do both, or each skill loads twice.
 
+### Compaction
+
+The fleet relies on pi compacting a lane on its own at ~150k tokens and finishing before 200k, so
+no lane or orchestrator hands off for context. pi compacts when
+`contextTokens > contextWindow - reserveTokens`, so a fixed 150k start needs
+`reserveTokens = contextWindow - 150000` per window size. That rule lives in
+`~/.pi/agent/settings.json` under `compaction.modelOverrides`, keyed by the **physical**
+`provider/modelId` the router picks (not the virtual `router/auto`). Every claude-code model a
+fleet lane or worker runs on has a 1M window, so each gets `"reserveTokens": 850000`
+(`1000000 - 150000`):
+
+```json
+"compaction": {
+  "enabled": true,
+  "keepRecentTokens": 20000,
+  "modelOverrides": {
+    "claude-code/claude-opus-5-5":   { "reserveTokens": 850000 },
+    "claude-code/claude-opus-5":     { "reserveTokens": 850000 },
+    "claude-code/claude-opus-4-8":   { "reserveTokens": 850000 },
+    "claude-code/claude-opus-4-7":   { "reserveTokens": 850000 },
+    "claude-code/claude-opus-4-6":   { "reserveTokens": 850000 },
+    "claude-code/claude-sonnet-5-5": { "reserveTokens": 850000 },
+    "claude-code/claude-sonnet-5":   { "reserveTokens": 850000 },
+    "claude-code/claude-sonnet-4-6": { "reserveTokens": 850000 },
+    "claude-code/claude-haiku-5-5":  { "reserveTokens": 850000 }
+  }
+}
+```
+
+(`claude-haiku-4-5` has a 200k window and is never a compaction target for the fleet, so it is
+omitted and keeps pi's ordinary reserve.)
+
+This lives in settings.json, not a pi extension, because no pi extension API sets the compaction
+threshold: `session_before_compact` only fires *after* the settings-driven trigger, and the only
+settings accessor, `pi.getSettings()`, is read-only (no setter). So the 150k rule has to be in
+settings.json, and this is where fleet-stack records what to set.
+
+The arithmetic that keeps a run under 200k: compaction starts just over 150k; the summary call
+replaces the summarized span; `keepRecentTokens` keeps ~20k of recent turns; the
+`fleet-compact`-derived summary is small because it comes from the lane's files, not its
+transcript. The peak just before compaction is 150k plus one turn's overshoot (well under 200k on
+tested runs); after compaction the context is the summary plus ~20k, far under 200k.
+
 ### Claude Code (untested)
 
 The installer links `~/.claude/skills/<name>` to the same skills and `~/.claude/CLAUDE.md` to
