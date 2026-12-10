@@ -334,10 +334,11 @@ Three things must change in the move, or the router fails "installable by anothe
    in fleet-stack it resolves relative to the repo (that script already lives at
    `skills/method/workflow/bin/plan-usage.sh`).
 
-**Compaction**: the 150k auto-compaction trigger lives in `settings.json`'s `compaction.modelOverrides`
-(keyed by the physical `provider/modelId`, `reserveTokens = contextWindow - 150000`), because no pi
-extension API sets the compaction threshold. fleet-stack's README records what to set; the live rule is
-personal per-machine config in `~/.pi/agent/settings.json` and its tracked copy in pi-config.
+**Compaction**: the 150k auto-compaction trigger lives in the `fleet-compact` pi extension, which
+fires `ctx.compact()` on `turn_end` once a lane's context crosses 150000 (inside a fleet only). It
+is in the extension, not `settings.json`, so it ships with fleet-stack and is model- and
+router-independent (no per-model `reserveTokens` list, no `provider/modelId` key that differs under
+the router). So nothing moves to pi-config for compaction.
 
 **Stays in pi-config** (personal, per-machine): `settings.json` default model, the MCP server list
 (`mcp.json`, servers only; `pi-config/README.md:17`), and credentials/caches never shared —

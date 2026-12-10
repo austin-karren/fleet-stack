@@ -188,11 +188,11 @@ at 150k, not at a boundary). Other verbs (`BLOCKED` and the rest) are not bounda
 _Avoid_: checkpoint, milestone (a task-tree level), stopping point.
 
 ### The line
-The context-token count at which pi compacts a lane on its own: 150k tokens, set in
-`~/.pi/agent/settings.json` (`compaction.modelOverrides`, `reserveTokens = contextWindow - 150000`).
+The context-token count at which pi compacts a lane: 150k tokens. The `fleet-compact` extension
+fires `ctx.compact()` on `turn_end` once a lane's context crosses 150000 (CONTEXT-METER.md).
 A token count, not a percentage, read the same way on any window (`bin/context-of.sh`). pi finishes
 the compaction before 200k; a lane the sweep reads past 200k is a failed compaction, reported as
-BLOCKED to the user, never a handoff (CONTEXT-METER.md).
+BLOCKED to the user, never a handoff.
 _Avoid_: threshold, cap (a token-age cap is different), limit.
 
 ### Homonym: merge lane
