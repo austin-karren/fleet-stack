@@ -89,6 +89,10 @@ What the fleet still watches:
   settings-driven compaction did not fire or did not land (a misconfigured override, a compaction
   call killed by a provider error). The sweep reports it as **BLOCKED to the user**, never a
   handoff — there is no second-compaction or handoff path to fall back to.
+- **A continuously-busy lane compacts only when it next idles.** Because the trigger is on
+  `agent_settled`, a lane kept busy with back-to-back prompts (hc-sent prompts join the running
+  run, so the lane never settles) does not compact until it next goes idle; if it crosses 200k
+  first the sweep reports it **BLOCKED** (the existing backstop).
 - **A 429 during the summary just retries.** A 429 (or other provider error) while the summary
   model runs fails that one compaction; the `fleet-compact` extension retries at the next
   `agent_settled` (`resetGuard` in `onError` and the `session_compact_failed` handler re-fire the
