@@ -166,8 +166,9 @@ compaction at a fixed threshold (`ctx.getContextUsage()` + `ctx.compact()`; see
 
 The arithmetic that keeps a run under 200k: the extension compacts when the lane settles idle with
 context past 150000, so the peak is 150000 plus the work of the run whose settle crossed the line
-(a run with a long tool chain can add more than a single read; report the measured mid-chain peak
-from the proof), still under 200k in the tested runs. After compaction the context is the
+(a run with a long tool chain can add more than a single read: the proof's crossing run was one
+turn of 11 sequential reads and peaked at 151409, with compaction firing after settle at
+tokensBefore 151420 and dropping to 48349), still under 200k in the tested runs. After compaction the context is the
 `fleet-compact` file summary (small, built
 from the lane's files, not its transcript) plus `keepRecentTokens` (pi's default 20k), far under
 200k.
