@@ -27,13 +27,10 @@ are invoked as `/skill:<name>`, never `/<name>`.
 $FLEET_DIR/                       ~/.claude/fleets/<fleet-name>/
   LAWS.md                         copy of workflow/LAWS.md + per-run rulings appended
   BRIEF-common.md                 what every brief shares
-  bin/event.sh                    copy of workflow/bin/event.sh (also compacts a lane at a boundary)
-  bin/handoff.sh                  copy of workflow/bin/handoff.sh (a lane's own HANDOFF)
+  bin/event.sh                    copy of workflow/bin/event.sh (sends a verb to the parent's inbox)
   bin/fleet-self.sh               copy of workflow/bin/fleet-self.sh (fleet identity from the hc terminal)
-  bin/context-of.sh               copy of workflow/bin/context-of.sh (a lane's context tokens; event.sh + sweep)
-  bin/compact-wait.sh             copy of workflow/bin/compact-wait.sh (detached idle-waiter event.sh launches)
-  bin/respawn.sh                  copy of workflow/bin/respawn.sh (a lane succeeds itself; fleet-handoff calls it)
-  bin/pi-ready.sh bin/pi-send.sh  copies of workflow/bin/ (respawn.sh and event.sh call these)
+  bin/context-of.sh               copy of workflow/bin/context-of.sh (a lane's context tokens; the sweep)
+  bin/pi-ready.sh bin/pi-send.sh  copies of workflow/bin/ (the sweep and § 9b succession call these)
   tokens/<token>                  "<holder> <purpose> <ISO>"; standalone: ~/.claude/fleets/standalone-<YYYY-MM-DD>/tokens/
   ROSTER.md                       every live agent this fleet owns (see ROSTER contract)
   orchestrator/NAME HC_ADDR STATE.md HANDOFF.md log.md inbox/ inbox/done/
@@ -73,17 +70,10 @@ permission mode, dispatcher roster (name, space id, model), utility roster, toke
 holders, queue, parked PRs. Every lane also keeps a required `## Decisions in force` section:
 the rules, constraints and choices adopted during the run that live nowhere else — not in the
 brief, a commit or a PR — one line each, rewritten in place like the rest of STATE.md. It is
-what survives a compaction (the file summary carries it) and a handoff; a decision reasoned
+what survives a compaction (the file summary carries it); a decision reasoned
 about but never written there is lost when the transcript is dropped. `log.md` holds history;
-grants and orders the parent sent are logged there. A HANDOFF.md lives only inside `$FLEET_DIR`; a successor resumes from the
+grants and orders the parent sent are logged there. A HANDOFF.md lives only inside `$FLEET_DIR`; a user-named successor resumes from the
 folder (ROSTER.md, STATE.md, HANDOFF.md, the inbox), never from a file elsewhere.
-
-The once-per-lane compaction state is NOT in STATE.md: the lane rewrites STATE.md every turn and
-would reset an in-file flag, earning a second compaction. It is a sibling marker file,
-`<lane-dir>/COMPACTED`, written by `bin/compact-wait.sh` after a real CompactionEntry and never
-by the lane. `bin/event.sh` compacts a lane only when that marker is absent; the marker is the
-sole record, so STATE.md carries no compaction flag. A successor deletes `COMPACTED` when it
-takes over, so the fresh session can compact once in its own right.
 
 **Inbox** — `bin/event.sh` writes `inbox/<ISO>-<child>.md` and prompts `EVENT <filename>` +
 the five lines. The parent drains `inbox/` on every wake and moves handled files to
@@ -181,7 +171,7 @@ the path of the brief you wrote for it; `$model` the worker model (below).
 ```
 space=$(hc get "$HC_TERMINAL_ID" --json | jq -r '.labels["herdr.space"]')   # the dispatcher's own space
 wdir="$FLEET_DIR/dispatchers/$d/workers/$name"; mkdir -p "$wdir"
-{ echo "Parent: $d (events: $FLEET_DIR/bin/event.sh $d $name <file>)"; cat "$brief"; } > "$wdir/BRIEF.md"   # handoff.sh reads Parent:
+{ echo "Parent: $d (events: $FLEET_DIR/bin/event.sh $d $name <file>)"; cat "$brief"; } > "$wdir/BRIEF.md"
 hc run --bg --keep --name "$name" --no-parent --outlive-parent --cwd "$PWD" \
   --label "herdr.space=$space" --label "herdr.tab=tb-$name" --label "fleet=$(basename "$FLEET_DIR")" \
   -- env "FLEET_DIR=$FLEET_DIR" pi --model "$model" --thinking low
@@ -236,9 +226,17 @@ bare and pi runs the command. Record the unit in STATE.md. Timers are transient:
 reboot, so resume re-creates every missing one (`systemctl --user list-timers 'fleet-*'`).
 Teardown stops the lane's unit: `systemctl --user stop fleet-<fleet>-<name>.timer`.
 
-## Succession (any kind)
+## Succession (user-named only)
 
-1. The lane writes its own handoff at its context limit: `$FLEET_DIR/bin/handoff.sh <lane> <judgement.md>` (`workflow/bin/handoff.sh`). It gathers the facts, writes `<kind-path>/HANDOFF.md`, and emits `HANDOFF <path>`. The parent waits for that event, then waits idle. The parent does not write the handoff.
+Succession is never a context handoff — pi compacts every lane and the orchestrator in place at
+150k (CONTEXT-METER § At the line). The only succession is the one the **user** names: process
+death, a model switch he wants, his choice (`fleet` § 9b). It is a manual kill-and-respawn the
+user triggers; there is no script.
+
+1. The outgoing lane writes continuity notes by hand into `<kind-path>/HANDOFF.md` before it goes
+   (the generic `handoff` skill can structure them); when the lane is already dead, the user
+   writes them. The successor only READS them, so a fresh session resumes from the folder
+   (STATE.md, HANDOFF.md, the inbox), not a transcript.
 2. A `/quit` sent while the agent is busy can be swallowed. Use `hc kill <name>`, then `hc rm <name>`.
 3. Start the successor under the SAME `--name`, labels and cwd as the dispatcher block (fresh
    `pi`, no `--session`). Wait with
@@ -246,15 +244,9 @@ Teardown stops the lane's unit: `systemctl --user stop fleet-<fleet>-<name>.time
 4. Token files name the stable name, so nothing is rewritten; workers keep talking to `<name>`;
    the event retry covers the seconds the name is unbound.
 
-Steps 2 to 4 are a script: `$FLEET_DIR/bin/respawn.sh <lane>` (`workflow/bin/respawn.sh`) does
-them for any lane kind from the lane's hc record alone (argv, labels, cwd, name), refusing when
-`fleet-self.sh` rejects the terminal, when `HANDOFF.md` is older than `STATE.md`, or when the
-lane is the orchestrator. The lane runs it on itself from `/skill:fleet-handoff` after step 1;
-it runs the kill-and-respawn in a detached process and returns at once, because a lane that kills
-its own terminal would otherwise abort the script before the successor starts. `--dry-run` prints
-the commands without changing anything. An orchestrator is the exception: a
-person names its successor (`fleet` § 9b), and `respawn.sh` refuses it.
-A dispatcher successor inherits its workers untouched. pi has no permission prompts; a pi child is blocked when its pane shows an extension dialog (it cannot be
+For the orchestrator, do steps 2–4 by hand (`fleet` § 9b has the full checklist — retire the old
+terminal, fix its space, seat and label the successor). A dispatcher successor inherits its
+workers untouched. pi has no permission prompts; a pi child is blocked when its pane shows an extension dialog (it cannot be
 prompted: emit BLOCKED-PROMPT to the user), or when it ends its turn (status `done`) on a
 question instead of an event (answer it by prompt).
 

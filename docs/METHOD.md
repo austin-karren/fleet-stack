@@ -72,7 +72,7 @@ event, because the parent drains its `inbox/` on every wake and moves each handl
 `inbox/done/`. This came from a run where an event sent only as a prompt died with its pane:
 transmitting is not recording.
 
-Event names: `PR-READY`, `MERGED`, `BLOCKED`, `BLOCKED-PROMPT`, `DECISION`, `DRAFT`, `HANDOFF`
+Event names: `PR-READY`, `MERGED`, `BLOCKED`, `BLOCKED-PROMPT`, `DECISION`, `DRAFT`
 and a few more, each five lines or fewer (`EVENTS.md` is the single source; `event.sh` refuses
 a verb it does not define). A dispatcher under a fleet does not ask the user a question. It
 sends `BLOCKED` or `DECISION` and waits. When a real decision surfaces mid-run, the orchestrator
@@ -170,9 +170,11 @@ A beat with no change says nothing. Timers live outside the agents (systemd user
 because loops inside an orchestrator died with it.
 
 **Context is policed from outside.** Parents measure children from the session transcript's
-last usage record. At 50 percent the parent compacts the child once or hands it off: the child
-writes its own handoff file, a successor starts in the same space under the same name, and
-nothing re-points; workers keep talking to the same name.
+last usage record. pi compacts each child on its own at 150k and finishes before 200k, so no
+lane hands off for context; a child past 200k is a failed compaction the sweep reports as
+BLOCKED to the user. A successor is a separate, user-named act (process death, a model switch he
+wants): it starts in the same space under the same name, and nothing re-points; workers keep
+talking to the same name.
 
 ## 9. Comms
 

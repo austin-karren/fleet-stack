@@ -71,33 +71,35 @@ with another provider `plan-usage.sh` exits 1, the sweep records "plan: unknown"
 
 ## At the line
 
-The line is the `compact_at:` value the core pack's README `## Preferences` names (default
-150000 tokens), cached once per fleet into `orchestrator/STATE.md`. A fresh turn carries a fixed
-overhead (system prompt, tools, skills) that can reach 100k tokens, so the line is a token
-count, not a percentage: on a 1M window 150k is early, on a 200k window it is most of the
-budget. Set a lower `compact_at:` for a fleet of 200k-window lanes.
+pi compacts a lane at 150k tokens. The `fleet-compact` extension fires `ctx.compact()` on
+`agent_settled` (when the session goes idle) once context has crossed 150000 (in any pi session,
+not only a fleet lane — only the file-derived summary is fleet-scoped), and pi finishes the compaction well before 200k (README § Compaction has the mechanism and
+the arithmetic — it is the extension, not a `settings.json` reserve, so it is model- and
+router-independent; `agent_settled` not `turn_end`, so compaction runs between tasks and never
+aborts a run). Lanes and orchestrators do **not** hand off for context — the harness compacts them
+in place.
 
-Context crosses the line at a **boundary event** — a verb that ends a unit of work (`MERGED`,
-`PR-READY`, `NOTE`, `WALK`, `DONE`). `bin/event.sh` does this automatically after it sends such
-a verb, reading the lane's context with `bin/context-of.sh`:
+The `fleet-compact` extension makes that compaction summary come from the lane's files, not its
+transcript, so what survives is the method's written record (`orchestrator/STATE.md`, the lane's
+own STATE.md and judgement sections), not an iterative summary of a summary.
 
-- **First crossing — compact once.** The `<lane-dir>/COMPACTED` marker is absent and the lane's
-  context is over the line: event.sh launches a detached idle-waiter (`bin/compact-wait.sh`). A
-  `/compact` sent to a busy pi lane **aborts its running tool call** — it does not wait for idle
-  — and event.sh runs inside the sender's own tool call, so it must not send inline. The waiter
-  polls until the lane is no longer `working`, sends one `/compact` (pi-send.sh), and writes the
-  `COMPACTED` marker only after a real CompactionEntry lands in the session file (a compact can
-  fail with "Nothing to compact", and the marker must not be written on a failed compact). The
-  marker is a sibling file, not a flag in STATE.md: the lane rewrites STATE.md every turn and
-  would reset an in-file flag, earning a second compaction (`SPAWN.md` § STATE.md contract). The
-  `fleet-compact` extension makes that `/compact` summarise from the lane's files, not its
-  transcript.
-- **Second crossing — hand off, never compact again.** The `COMPACTED` marker already exists:
-  event.sh sends nothing. A second compaction would summarise the first summary, and pi's
-  summaries are iterative — each pass rewrites the previous one and the lane's beliefs drift
-  invisibly (pi `docs/compaction.md` § "repeated compactions"). A fresh session from files is
-  lossy only in what the method failed to write down, which is visible. So the second crossing
-  is a handoff: the sweep's beat reports it, and the lane runs `/skill:fleet-handoff`, which
-  writes its judgement, records HANDOFF.md, and respawns itself (`SPAWN.md` § Succession).
+What the fleet still watches:
+
+- **A lane past 200k is a failed compaction.** If the sweep reads a lane over 200k, the
+  `fleet-compact` extension did not fire or the compaction did not land (the extension was not
+  loaded in a pre-change session, a compaction call killed by a provider error). The sweep reports it as **BLOCKED to the user**, never a
+  handoff — there is no second-compaction or handoff path to fall back to.
+- **A continuously-busy lane compacts only when it next idles.** Because the trigger is on
+  `agent_settled`, a lane kept busy with back-to-back prompts (hc-sent prompts join the running
+  run, so the lane never settles) does not compact until it next goes idle; if it crosses 200k
+  first the sweep reports it **BLOCKED** (the existing backstop).
+- **A reloaded over-the-line lane compacts on its next settle.** A lane that loads the extension
+  while already over the line (`/reload` or restart) does not compact at reload — `/reload` is not a
+  model turn, so `agent_settled` never fired. To compact an idle over-the-line lane now, send it a
+  one-line prompt (the nudge): the turn ends, `agent_settled` fires, it compacts.
+- **A 429 during the summary just retries.** A 429 (or other provider error) while the summary
+  model runs fails that one compaction; the `fleet-compact` extension retries at the next
+  `agent_settled` (`resetGuard` in `onError` and the `session_compact_failed` handler re-fire the
+  trigger), so a failed summary never strands the lane and nothing hands off.
 - A child stuck on a dialog it cannot answer (a pi extension dialog) cannot be prompted at all:
   BLOCKED-PROMPT to the user.

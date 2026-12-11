@@ -195,7 +195,7 @@ A child speaks to its parent only in events, five lines or fewer, one call, in t
 `$FLEET_DIR/bin/event.sh <parent> <you> <file>`. PR-READY (ready-line evidence; a UI change carries its screenshot link, never a folder path), ARTIFACT
 (`<id> <html path>`, an optional supplement page for the parent to publish), MERGED,
 BLOCKED (the one thing needed), BLOCKED-PROMPT (a child stuck on a dialog it cannot answer), DECISION
-(not settled by spec or domain model), DRAFT (path), HANDOFF (path). Drain your own `inbox/` on
+(not settled by spec or domain model), DRAFT (path). Drain your own `inbox/` on
 every wake and move handled files to `inbox/done/`. Rewrite your STATE.md in the same turn as
 every event sent or received. A DECISION under a fleet goes up; standalone it holds the run and
 loads the `grill-with-docs` skill.
@@ -208,8 +208,9 @@ pane shows blocked; prose status ends green and gets missed. Under a fleet, emit
 
 ### Context
 
-Measure every child per [`CONTEXT-METER.md`](CONTEXT-METER.md) on each inbound event; at the line
-(`compact_at:`) a child compacts once at a boundary and hands off on a second crossing. Standalone, measure yourself.
+Measure every child per [`CONTEXT-METER.md`](CONTEXT-METER.md) on each inbound event; pi compacts
+a child on its own at 150k (CONTEXT-METER) and a child past 200k is a failed compaction you
+report as BLOCKED to the user, never a handoff. Standalone, measure yourself.
 
 **Heartbeat.** When your queue starts, create one systemd user timer (SPAWN.md § Beats,
 machine-local time), work hours only, every 30 min: `Mon..Fri 08..17:11,41`, sending

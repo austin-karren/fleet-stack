@@ -48,14 +48,14 @@ migration numbers merge-order positions, the runner token hands one shared dev s
 dispatcher at a time, and a `mkdir` lock keeps full test suites to one per machine.
 
 **State lives in files, so any agent is disposable.** `~/.claude/fleets/<name>/` holds the laws,
-briefs, tokens, inboxes, state and logs. A dispatcher at its context line writes a handoff and a
-successor resumes from the folder under the same name; nothing re-points. Parents measure a
-child's context from outside, because children cannot read their own meter reliably. This costs
-tokens: the method trades them for parallelism — many agents each carrying their full context
-every turn — and for state that survives a dead agent, since the files are written whether or
-not the agent lives. The fleet spends less of it by compacting a lane once from those files when
-it crosses a token line at a task boundary, and handing off to a fresh session rather than
-compacting a second time, because pi's summaries are iterative and drift the more they repeat.
+briefs, tokens, inboxes, state and logs. pi (via the `fleet-compact` extension) compacts a lane
+in place at 150k from those files; no lane hands off for context, and succession is a separate,
+user-named act. Parents measure a child's context from outside, because children cannot read
+their own meter reliably. This costs tokens: the method trades them for parallelism — many agents
+each carrying their full context every turn — and for state that survives a dead agent, since the
+files are written whether or not the agent lives. The fleet spends less of it by building the
+compaction summary from those files rather than the transcript, so it is deterministic and does
+not drift the way pi's iterative transcript summaries do.
 
 **Heartbeats, not watchers.** Background watchers expire and prompts get lost, so every level
 keeps a timer: the orchestrator drains its inbox and sweeps every open PR on a beat, each
@@ -138,6 +138,47 @@ Without the installer, pi can load fleet-stack as a package:
 commands, and links nothing into `~/.agents`, so the fleet scripts and packs are not there. Good
 for reading the method or using the engineering skills; to run a fleet, use the installer. Do not
 do both, or each skill loads twice.
+
+### Compaction
+
+The fleet relies on pi compacting a lane at ~150k tokens and finishing before 200k, so no lane or
+orchestrator hands off for context. The `fleet-compact` pi extension (`pi-extensions/fleet-compact.ts`,
+linked in by the installer) owns this: on `agent_settled` (when the session goes idle), in **any pi
+session** (the trigger is not fleet-gated), it reads `ctx.getContextUsage()` and fires
+`ctx.compact()` once context has crossed 150000 tokens. Only the file-derived summary is
+fleet-scoped (below); outside a fleet pi's own default transcript summary runs. It triggers on
+`agent_settled`, not `turn_end`: compacting from `turn_end` fires
+mid tool-chain and aborts the lane's run, killing its boundary event, whereas `agent_settled` is the
+final idle boundary, so compaction runs between tasks and never aborts a run. The guard resets after
+a compaction lands on *either* outcome: on success, so the extension is not compact-once and a
+second crossing in the same lane fires again; on failure (e.g. a 429), so the lane retries on its
+next settle instead of growing to 200k.
+
+A lane that loads the extension while **already** over the line (via `/reload` or a restart)
+compacts on its **next settle**, not at reload — `/reload` is not a model turn, so `agent_settled`
+has not fired. To compact an idle over-the-line lane now, send it a one-line prompt (any short
+message): the nudge ends a turn, `agent_settled` fires, and it compacts.
+
+The rule is in the extension, not `settings.json`, on purpose. pi *does* let an extension trigger
+compaction at a fixed threshold (`ctx.getContextUsage()` + `ctx.compact()`; see
+`examples/extensions/trigger-compact.ts`), and putting it there means:
+
+- it **ships with fleet-stack** — every install gets the 150k rule by installing the extension,
+  with nothing to copy into a personal `settings.json`;
+- it is **model- and router-independent** — a settings-based trigger needs
+  `compaction.modelOverrides` with a `reserveTokens = contextWindow - 150000` entry per model,
+  keyed by the *physical* `provider/modelId` the router picks; that list silently misses any
+  model the router later chooses (a new lead, a step-up target) and fires late (at `window - 16384`)
+  on it. A token count checked in the extension is the same on every model and window.
+
+The arithmetic that keeps a run under 200k: the extension compacts when the lane settles idle with
+context past 150000, so the peak is 150000 plus the work of the run whose settle crossed the line
+(a run with a long tool chain can add more than a single read: the proof's crossing run was one
+turn of 11 sequential reads and peaked at 151409, with compaction firing after settle at
+tokensBefore 151420 and dropping to 48349), still under 200k in the tested runs. After compaction the context is the
+`fleet-compact` file summary (small, built
+from the lane's files, not its transcript) plus `keepRecentTokens` (pi's default 20k), far under
+200k.
 
 ### Claude Code (untested)
 

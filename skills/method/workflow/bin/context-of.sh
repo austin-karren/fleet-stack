@@ -16,6 +16,27 @@ command -v hc >/dev/null || { echo "context-of: hc is not on PATH" >&2; exit 1; 
 command -v jq >/dev/null || { echo "context-of: jq is not on PATH" >&2; exit 1; }
 
 json=$(hc get "$lane" --json 2>/dev/null) || { echo "context-of: hc get $lane failed" >&2; exit 1; }
+# Fail loud when the argument names no terminal: an empty record, an .error object, or a null
+# .address is not a terminal. Without this the script fell through to "no cwd"/"0" and some callers
+# read a real lane as 0 (dogfood: a probe that matched no terminal printed 0 exit 0).
+[ -n "$json" ] || { echo "context-of: no terminal named $lane" >&2; exit 1; }
+jq -e '(.error == null) and (.address != null)' <<<"$json" >/dev/null 2>&1 \
+  || { echo "context-of: no terminal named $lane" >&2; exit 1; }
+# A terminal with no pi process is not a lane: a bash-only pane (argv ["bash"]) shares a cwd with
+# real lanes, so the session search below would pick a sibling's file and report its number
+# (dogfood: t178, argv ["bash"], cwd ~/fleet-stack, read a sibling's 58043). A pi terminal's argv
+# carries a pi token: "pi" or a path ending in "/pi", possibly after an `env VAR=...` prefix or
+# inside `bash -c '... exec pi ...'`. But a lane started as plain /bin/bash with pi run in the pane
+# (every orchestrator and every hc-send-restarted lane: t154, t184, fiscode t121/t122/t129) has argv
+# ["/bin/bash"] and the pi process only in .foreground.argv[0]. Require a pi token in .argv OR in
+# .foreground.argv; the legitimate bash-restarted lane (bash -c 'export FLEET_DIR=...; exec pi ...')
+# still passes on its argv. Refuse before the session search only when neither carries pi.
+# Foreground: check only argv[0] (the executed program), not every element, so a bash pane running
+# e.g. `cat pi -` does not pass on a non-program argument (R77). argv keeps the all-elements check
+# for the env-prefix and `bash -c '...exec pi...'` cases.
+jq -e '([.argv[]?] + [(.foreground.argv[0]? // empty)]) | any(.[]; . == "pi" or endswith("/pi") or test("(^| |/)pi( |$)"))' \
+  <<<"$json" >/dev/null 2>&1 \
+  || { echo "context-of: no pi session for $lane" >&2; exit 1; }
 cwd=$(jq -r '.cwd // empty' <<<"$json")
 [ -n "$cwd" ] || { echo "context-of: no cwd for $lane" >&2; exit 1; }
 created=$(jq -r '.created_ms // empty' <<<"$json")
@@ -56,13 +77,27 @@ if [ -z "$file" ]; then
   [ -n "$file" ] || { echo "context-of: no session file for $lane in $dir (ambiguous; not guessing)" >&2; exit 1; }
 fi
 
-# Last record that is an assistant message with a usage block; sum the three context components.
+# Context size. Normally: the last assistant message with a usage block, summing the three context
+# components (input + cacheRead + cacheWrite). BUT a compaction entry carries no assistant usage, so
+# if the lane compacted after its last assistant message the stale pre-compaction number would keep
+# reading over the line until the next turn ends (dogfood: t18t compacted from 211108 but context-of
+# kept reading 210731). So when the NEWEST assistant-or-compaction record is a compaction, report a
+# conservative POST-compaction size instead: a real post figure if the entry carries one, else
+# estimate the summary (len/4 chars-per-token, the existing rough rule) plus pi's keepRecentTokens
+# default (20000). Still a single integer on stdout; exit 1 when nothing is determinable.
 ctx=$(jq -rs '
-  map(select(.type=="message" and .message.role=="assistant" and (.message.usage != null)))
-  | last
-  | if . == null then empty
-    else ((.message.usage.input // 0) + (.message.usage.cacheRead // 0) + (.message.usage.cacheWrite // 0))
-    end
+  (map(select(.type=="message" and .message.role=="assistant" and (.message.usage != null))) | last) as $asst
+  | (map(.type) | index("compaction")) as $hasComp
+  # Last compaction record, if any (indices gives positions; take the max).
+  | ([range(0; length) as $i | select(.[$i].type=="compaction") | $i] | last) as $compIdx
+  | ([range(0; length) as $i | select(.[$i].type=="message" and .[$i].message.role=="assistant" and (.[$i].message.usage != null)) | $i] | last) as $asstIdx
+  | if $compIdx != null and ($asstIdx == null or $compIdx > $asstIdx) then
+      # Compacted after the last assistant usage: report the post-compaction size, not the stale one.
+      (.[$compIdx]) as $c
+      | (($c.summary // "") | length / 4 | floor) + 20000
+    elif $asst != null then
+      (($asst.message.usage.input // 0) + ($asst.message.usage.cacheRead // 0) + ($asst.message.usage.cacheWrite // 0))
+    else empty end
 ' "$file" 2>/dev/null || true)
 
 [ -n "$ctx" ] && [ "$ctx" -ge 0 ] 2>/dev/null || { echo "context-of: no usage record in $file" >&2; exit 1; }
