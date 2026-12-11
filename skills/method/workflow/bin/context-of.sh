@@ -22,6 +22,16 @@ json=$(hc get "$lane" --json 2>/dev/null) || { echo "context-of: hc get $lane fa
 [ -n "$json" ] || { echo "context-of: no terminal named $lane" >&2; exit 1; }
 jq -e '(.error == null) and (.address != null)' <<<"$json" >/dev/null 2>&1 \
   || { echo "context-of: no terminal named $lane" >&2; exit 1; }
+# A terminal with no pi process is not a lane: a bash-only pane (argv ["bash"]) shares a cwd with
+# real lanes, so the session search below would pick a sibling's file and report its number
+# (dogfood: t178, argv ["bash"], cwd ~/fleet-stack, read a sibling's 58043). A pi terminal's argv
+# carries a pi token: "pi" or a path ending in "/pi", possibly after an `env VAR=...` prefix or
+# inside `bash -c '... exec pi ...'`. Require a pi token anywhere in argv; the legitimate
+# bash-restarted lane (bash -c 'export FLEET_DIR=...; exec pi ...') passes because its argv
+# contains a pi token. Refuse before the session search when there is none.
+jq -e 'any(.argv[]?; . == "pi" or endswith("/pi") or test("(^| |/)pi( |$)"))' \
+  <<<"$json" >/dev/null 2>&1 \
+  || { echo "context-of: no pi session for $lane" >&2; exit 1; }
 cwd=$(jq -r '.cwd // empty' <<<"$json")
 [ -n "$cwd" ] || { echo "context-of: no cwd for $lane" >&2; exit 1; }
 created=$(jq -r '.created_ms // empty' <<<"$json")
