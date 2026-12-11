@@ -280,12 +280,32 @@ export default function (pi: ExtensionAPI) {
     resetGuard();
   });
 
-  pi.on("session_before_compact", async (event, _ctx) => {
-    if (!inFleet()) return; // Outside a fleet: pi's default transcript summary runs.
+  pi.on("session_before_compact", async (event, ctx) => {
+    // Never return silently: every default-summary path says why on one line, so a lane that gets
+    // pi's default summary instead of the file summary is visible after the fact. A notify/log
+    // failure must not throw. When a folder is known, append to its log.md; otherwise notify (if a
+    // UI) and always console.error.
+    const defaulted = (why: string, folder?: string) => {
+      const line = `fleet-compact: ${why}; pi default summary`;
+      try {
+        if (folder) appendFileSync(join(folder, "log.md"), `\n${new Date().toISOString()} ${line}\n`);
+      } catch {
+        /* a failed log write must not throw */
+      }
+      try {
+        if (ctx.hasUI) ctx.ui.notify(line, "warning");
+        else console.error(line);
+      } catch {
+        /* a failed notify must not throw */
+      }
+      return undefined;
+    };
+
+    if (!inFleet()) return; // Outside a fleet: pi's default transcript summary runs (not a fault).
     const fleetDir = process.env.FLEET_DIR as string;
 
     const termId = process.env.HC_TERMINAL_ID;
-    if (!termId) return;
+    if (!termId) return defaulted("no HC_TERMINAL_ID in env");
 
     // The orchestrator is started by the user (not `hc run --name`), so its hc name is null and the
     // name path below would bail. Detect it first: its folder carries HC_ADDR = its terminal id.
@@ -302,13 +322,13 @@ export default function (pi: ExtensionAPI) {
     let labelFleet = "";
     try {
       const got = await pi.exec(hcBin(), ["get", termId, "--json"], { timeout: 10000 });
-      if (got.code !== 0) return;
+      if (got.code !== 0) return defaulted(`hc get ${termId} failed`);
       const rec = JSON.parse(got.stdout);
       lane = (rec.name ?? "").trim();
       labelFleet = (rec.labels?.fleet ?? "").trim();
-      if (!lane) return;
+      if (!lane) return defaulted(`terminal ${termId} has no hc name`);
     } catch {
-      return;
+      return defaulted(`hc get ${termId} threw`);
     }
 
     try {
@@ -327,20 +347,21 @@ export default function (pi: ExtensionAPI) {
           labelFleet !== "" &&
           labelFleet === basename(fleetDir) &&
           (fleetDir + "/").startsWith(fleetsRoot);
-        if (!trusted) return; // Not a fleet lane: pi's default summary.
+        if (!trusted) return defaulted(`${lane} is not a fleet lane (fleet-self failed, label mismatch)`);
       } else {
         // fleet-self prints FLEET_DIR=<path> and LANE=<name>; confirm both agree with ours.
         const out = self.stdout;
         const selfDir = /^FLEET_DIR=(.*)$/m.exec(out)?.[1]?.trim();
         const selfLane = /^LANE=(.*)$/m.exec(out)?.[1]?.trim();
-        if (selfDir !== fleetDir || selfLane !== lane) return;
+        if (selfDir !== fleetDir || selfLane !== lane)
+          return defaulted(`${lane} fleet-self disagrees (dir ${selfDir}, lane ${selfLane})`);
       }
     } catch {
-      return;
+      return defaulted(`fleet-self.sh threw for ${lane}`);
     }
 
     const folder = laneFolder(fleetDir, lane);
-    if (!folder) return; // Folder not found: pi's default summary.
+    if (!folder) return defaulted(`no lane folder for ${lane}`);
 
     return summaryResult(event, fleetDir, lane, folder);
 
