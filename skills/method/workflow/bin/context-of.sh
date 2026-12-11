@@ -31,7 +31,10 @@ jq -e '(.error == null) and (.address != null)' <<<"$json" >/dev/null 2>&1 \
 # ["/bin/bash"] and the pi process only in .foreground.argv[0]. Require a pi token in .argv OR in
 # .foreground.argv; the legitimate bash-restarted lane (bash -c 'export FLEET_DIR=...; exec pi ...')
 # still passes on its argv. Refuse before the session search only when neither carries pi.
-jq -e '([.argv[]?] + [.foreground.argv[]?]) | any(.[]; . == "pi" or endswith("/pi") or test("(^| |/)pi( |$)"))' \
+# Foreground: check only argv[0] (the executed program), not every element, so a bash pane running
+# e.g. `cat pi -` does not pass on a non-program argument (R77). argv keeps the all-elements check
+# for the env-prefix and `bash -c '...exec pi...'` cases.
+jq -e '([.argv[]?] + [(.foreground.argv[0]? // empty)]) | any(.[]; . == "pi" or endswith("/pi") or test("(^| |/)pi( |$)"))' \
   <<<"$json" >/dev/null 2>&1 \
   || { echo "context-of: no pi session for $lane" >&2; exit 1; }
 cwd=$(jq -r '.cwd // empty' <<<"$json")
