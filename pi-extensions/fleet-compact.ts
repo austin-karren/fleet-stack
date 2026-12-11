@@ -109,7 +109,7 @@ function unreadInbox(dir: string): string[] {
   }
 }
 
-// Find the lane's folder from its name: a dispatcher, a worker, or the orchestrator.
+// Find the lane's folder from its name: a dispatcher, a worker, a utility lane, or the orchestrator.
 function laneFolder(fleetDir: string, lane: string): string | null {
   const disp = join(fleetDir, "dispatchers", lane);
   if (existsSync(disp)) return disp;
@@ -120,7 +120,22 @@ function laneFolder(fleetDir: string, lane: string): string | null {
       if (existsSync(w)) return w;
     }
   }
-  // The orchestrator's hc name is "<fleet>-orchestrator"; its folder is orchestrator/.
+  // Utility lanes live under utility/<sub>. The hc name is sometimes the sub verbatim
+  // ("sweep" -> utility/sweep) and sometimes "<fleet>-<sub>" ("xmbuds-sweep" -> utility/sweep).
+  // Try the name directly, then a utility sub that the name ends with as "-<sub>".
+  const utility = join(fleetDir, "utility");
+  if (existsSync(utility)) {
+    const direct = join(utility, lane);
+    if (existsSync(direct)) return direct;
+    for (const sub of readdirSync(utility)) {
+      if (lane === sub || lane.endsWith(`-${sub}`)) {
+        const u = join(utility, sub);
+        if (existsSync(u)) return u;
+      }
+    }
+  }
+  // The orchestrator's hc name is "<fleet>-orchestrator"; its folder is orchestrator/. (A null hc
+  // name is resolved earlier in the handler by matching orchestrator/HC_ADDR to the terminal id.)
   const orch = join(fleetDir, "orchestrator");
   if (existsSync(join(orch, "NAME")) && readOr(join(orch, "NAME"), "").trim() === lane) return orch;
   return null;
@@ -164,6 +179,40 @@ function summaryFromFiles(
   }
 
   return { summary: parts.join("\n"), hasDecisions };
+}
+
+// Build the file-derived compaction result for a resolved lane, and append one audit line (plus a
+// note when the decisions section was absent) to the lane's log. Shared by the orchestrator branch
+// and the dispatcher/worker/utility branch so both produce the same shape.
+function summaryResult(
+  event: { preparation: { tokensBefore: number; firstKeptEntryId: string } },
+  fleetDir: string,
+  lane: string,
+  folder: string,
+) {
+  const { summary, hasDecisions } = summaryFromFiles(fleetDir, lane, folder);
+
+  // One audit line in the lane's log; a second line when the decisions section was absent, so a
+  // thin summary is visible after the fact. Its absence never blocks the compaction.
+  const iso = new Date().toISOString();
+  try {
+    let line = `\ncompacted ${iso} ${event.preparation.tokensBefore} -> summary from files\n`;
+    if (!hasDecisions) {
+      line += `compacted ${iso} note: STATE.md had no "## Decisions in force" section\n`;
+    }
+    appendFileSync(join(folder, "log.md"), line);
+  } catch {
+    // A failed log write must not abort compaction.
+  }
+
+  return {
+    compaction: {
+      summary,
+      firstKeptEntryId: event.preparation.firstKeptEntryId,
+      tokensBefore: event.preparation.tokensBefore,
+      details: { source: "fleet-compact", lane, folder },
+    },
+  };
 }
 
 export default function (pi: ExtensionAPI) {
@@ -238,7 +287,17 @@ export default function (pi: ExtensionAPI) {
     const termId = process.env.HC_TERMINAL_ID;
     if (!termId) return;
 
-    // The lane name is the hc terminal name; fleet-self.sh validates the terminal is a fleet lane.
+    // The orchestrator is started by the user (not `hc run --name`), so its hc name is null and the
+    // name path below would bail. Detect it first: its folder carries HC_ADDR = its terminal id.
+    // When that matches, the lane IS the orchestrator; name comes from orchestrator/NAME.
+    const orchDir = join(fleetDir, "orchestrator");
+    const orchAddr = readOr(join(orchDir, "HC_ADDR"), "").trim();
+    if (orchAddr && orchAddr === termId) {
+      const orchName = readOr(join(orchDir, "NAME"), "orchestrator").trim() || "orchestrator";
+      return summaryResult(event, fleetDir, orchName, orchDir);
+    }
+
+    // Otherwise the lane name is the hc terminal name; fleet-self.sh validates it is a fleet lane.
     let lane: string;
     try {
       const got = await pi.exec(hcBin(), ["get", termId, "--json"], { timeout: 10000 });
@@ -264,28 +323,7 @@ export default function (pi: ExtensionAPI) {
     const folder = laneFolder(fleetDir, lane);
     if (!folder) return; // Folder not found: pi's default summary.
 
-    const { summary, hasDecisions } = summaryFromFiles(fleetDir, lane, folder);
+    return summaryResult(event, fleetDir, lane, folder);
 
-    // One audit line in the lane's log; a second line when the decisions section was absent, so a
-    // thin summary is visible after the fact. Its absence never blocks the compaction.
-    const iso = new Date().toISOString();
-    try {
-      let line = `\ncompacted ${iso} ${event.preparation.tokensBefore} -> summary from files\n`;
-      if (!hasDecisions) {
-        line += `compacted ${iso} note: STATE.md had no "## Decisions in force" section\n`;
-      }
-      appendFileSync(join(folder, "log.md"), line);
-    } catch {
-      // A failed log write must not abort compaction.
-    }
-
-    return {
-      compaction: {
-        summary,
-        firstKeptEntryId: event.preparation.firstKeptEntryId,
-        tokensBefore: event.preparation.tokensBefore,
-        details: { source: "fleet-compact", lane, folder },
-      },
-    };
   });
 }
