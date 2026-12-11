@@ -48,6 +48,16 @@ function inFleet(): boolean {
   return !!fleetDir && existsSync(fleetDir);
 }
 
+// A compaction failure is PERMANENT for the current context shape when it was not aborted and the
+// message says there is nothing to compact / the session is too small. That is terminal for a
+// cacheRead-dominated context (a large non-compactable prompt or kept window): getContextUsage()
+// reads over the line but the compactable transcript is tiny, so a retry just re-errors the lane.
+// Anything else (an abort, a 429, any other message) is transient and should retry (R65).
+function isPermanentCompactFailure(message: string | undefined | null, aborted: boolean): boolean {
+  if (aborted) return false;
+  return /nothing to compact|too small/i.test(message ?? "");
+}
+
 const home = homedir();
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -254,14 +264,28 @@ export default function (pi: ExtensionAPI) {
       previousTokens === undefined || previousTokens === null || previousTokens <= COMPACT_AT;
     previousTokens = currentTokens;
     if (currentTokens <= COMPACT_AT || !wasBelow) return;
-    // Do not await. Reset the guard on either outcome so the next over-line settle fires again:
-    // success (R66, not compact-once) and failure (R65, retry).
+    const atHeight = currentTokens;
+    // Do not await. On a TRANSIENT failure (a 429, an aborted compaction) reset the guard so the
+    // next over-line settle retries (R65). On a PERMANENT failure ("Nothing to compact (session too
+    // small)") do NOT reset: that happens when context is cacheRead-dominated (a large
+    // non-compactable prompt/kept window) so getContextUsage() reads over the line but the
+    // compactable transcript is tiny; retrying only re-errors the lane every settle (R70). Leave
+    // previousTokens pinned at this height so wasBelow stays false and the trigger does not re-fire
+    // at the same height; a later successful compaction (onComplete/session_compact) or a drop below
+    // the line and climb back re-arms it. Success always re-arms (R66).
     ctx.compact({
       onComplete: () => {
         resetGuard();
         if (ctx.hasUI) ctx.ui.notify("Compaction completed", "info");
       },
       onError: (error) => {
+        if (isPermanentCompactFailure(error.message, false)) {
+          previousTokens = atHeight; // pin: do not retry this height (R70)
+          const line = `fleet-compact: nothing to compact at ${atHeight} (cacheRead-dominated); not retrying until success or a drop below the line`;
+          if (ctx.hasUI) ctx.ui.notify(line, "warning");
+          else console.error(line);
+          return;
+        }
         resetGuard();
         if (ctx.hasUI) ctx.ui.notify(`Compaction failed: ${error.message}`, "error");
       },
@@ -274,9 +298,14 @@ export default function (pi: ExtensionAPI) {
     resetGuard();
   });
 
-  // A compaction that fails for any reason (a 429, an aborted compaction) also resets the guard, so
-  // a live lane still over the line retries on its next settle instead of growing to 200k (R65).
-  pi.on("session_compact_failed", (_event, _ctx) => {
+  // A TRANSIENT compaction failure (a 429, an aborted compaction) resets the guard, so a live lane
+  // still over the line retries on its next settle instead of growing to 200k (R65). A PERMANENT
+  // failure ("Nothing to compact (session too small)") is left pinned instead -- retrying only
+  // re-errors a cacheRead-dominated lane every settle (R70); success or a drop below the line
+  // re-arms it. event.aborted marks the transient aborted case; event.errorMessage carries the
+  // reason for non-abort failures.
+  pi.on("session_compact_failed", (event, _ctx) => {
+    if (isPermanentCompactFailure(event.errorMessage, event.aborted)) return; // leave guard pinned
     resetGuard();
   });
 
