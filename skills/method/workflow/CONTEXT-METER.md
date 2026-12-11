@@ -71,13 +71,17 @@ with another provider `plan-usage.sh` exits 1, the sweep records "plan: unknown"
 
 ## At the line
 
-pi compacts a lane at 150k tokens. The `fleet-compact` extension fires `ctx.compact()` on
+pi compacts a lane at 150k tokens, then reloads and resumes it. The `fleet-compact` extension, on
 `agent_settled` (when the session goes idle) once context has crossed 150000 (in any pi session,
-not only a fleet lane — only the file-derived summary is fleet-scoped), and pi finishes the compaction well before 200k (README § Compaction has the mechanism and
-the arithmetic — it is the extension, not a `settings.json` reserve, so it is model- and
-router-independent; `agent_settled` not `turn_end`, so compaction runs between tasks and never
-aborts a run). Lanes and orchestrators do **not** hand off for context — the harness compacts them
-in place.
+not only a fleet lane — only the file-derived summary and the fleet resume prompt are fleet-scoped),
+dispatches its own `/fleet-cycle` command: it compacts, and ONLY on a successful compaction reloads
+the runtime (`ctx.reload()`) and resumes the lane from the new frame with a prompt that re-reads its
+STATE.md, BRIEF task queue and inbox. pi finishes the compaction well before 200k (README §
+Compaction has the mechanism and the arithmetic — it is the extension, not a `settings.json`
+reserve, so it is model- and router-independent; `agent_settled` not `turn_end`, so the cycle runs
+between tasks and never aborts a run). The reload means a lane always picks up the latest
+plugin/skill code after a crossing. Lanes and orchestrators do **not** hand off for context — the
+harness compacts, reloads and resumes them in place.
 
 The `fleet-compact` extension makes that compaction summary come from the lane's files, not its
 transcript, so what survives is the method's written record (`orchestrator/STATE.md`, the lane's
@@ -94,9 +98,10 @@ What the fleet still watches:
   run, so the lane never settles) does not compact until it next goes idle; if it crosses 200k
   first the sweep reports it **BLOCKED** (the existing backstop).
 - **A reloaded over-the-line lane compacts on its next settle.** A lane that loads the extension
-  while already over the line (`/reload` or restart) does not compact at reload — `/reload` is not a
-  model turn, so `agent_settled` never fired. To compact an idle over-the-line lane now, send it a
-  one-line prompt (the nudge): the turn ends, `agent_settled` fires, it compacts.
+  while already over the line (a human `/reload` or a restart — not the cycle's own reload, which
+  only follows a compaction that already dropped it under the line) does not compact at reload:
+  `/reload` is not a model turn, so `agent_settled` never fired. To compact an idle over-the-line
+  lane now, send it a one-line prompt (the nudge): the turn ends, `agent_settled` fires, it cycles.
 - **A 429 during the summary just retries.** A 429 (or other provider error) while the summary
   model runs fails that one compaction; the `fleet-compact` extension retries at the next
   `agent_settled` (`resetGuard` in `onError` and the `session_compact_failed` handler re-fire the
