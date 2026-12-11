@@ -26,10 +26,12 @@ jq -e '(.error == null) and (.address != null)' <<<"$json" >/dev/null 2>&1 \
 # real lanes, so the session search below would pick a sibling's file and report its number
 # (dogfood: t178, argv ["bash"], cwd ~/fleet-stack, read a sibling's 58043). A pi terminal's argv
 # carries a pi token: "pi" or a path ending in "/pi", possibly after an `env VAR=...` prefix or
-# inside `bash -c '... exec pi ...'`. Require a pi token anywhere in argv; the legitimate
-# bash-restarted lane (bash -c 'export FLEET_DIR=...; exec pi ...') passes because its argv
-# contains a pi token. Refuse before the session search when there is none.
-jq -e 'any(.argv[]?; . == "pi" or endswith("/pi") or test("(^| |/)pi( |$)"))' \
+# inside `bash -c '... exec pi ...'`. But a lane started as plain /bin/bash with pi run in the pane
+# (every orchestrator and every hc-send-restarted lane: t154, t184, fiscode t121/t122/t129) has argv
+# ["/bin/bash"] and the pi process only in .foreground.argv[0]. Require a pi token in .argv OR in
+# .foreground.argv; the legitimate bash-restarted lane (bash -c 'export FLEET_DIR=...; exec pi ...')
+# still passes on its argv. Refuse before the session search only when neither carries pi.
+jq -e '([.argv[]?] + [.foreground.argv[]?]) | any(.[]; . == "pi" or endswith("/pi") or test("(^| |/)pi( |$)"))' \
   <<<"$json" >/dev/null 2>&1 \
   || { echo "context-of: no pi session for $lane" >&2; exit 1; }
 cwd=$(jq -r '.cwd // empty' <<<"$json")
