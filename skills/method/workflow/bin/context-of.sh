@@ -16,6 +16,12 @@ command -v hc >/dev/null || { echo "context-of: hc is not on PATH" >&2; exit 1; 
 command -v jq >/dev/null || { echo "context-of: jq is not on PATH" >&2; exit 1; }
 
 json=$(hc get "$lane" --json 2>/dev/null) || { echo "context-of: hc get $lane failed" >&2; exit 1; }
+# Fail loud when the argument names no terminal: an empty record, an .error object, or a null
+# .address is not a terminal. Without this the script fell through to "no cwd"/"0" and some callers
+# read a real lane as 0 (dogfood: a probe that matched no terminal printed 0 exit 0).
+[ -n "$json" ] || { echo "context-of: no terminal named $lane" >&2; exit 1; }
+jq -e '(.error == null) and (.address != null)' <<<"$json" >/dev/null 2>&1 \
+  || { echo "context-of: no terminal named $lane" >&2; exit 1; }
 cwd=$(jq -r '.cwd // empty' <<<"$json")
 [ -n "$cwd" ] || { echo "context-of: no cwd for $lane" >&2; exit 1; }
 created=$(jq -r '.created_ms // empty' <<<"$json")
