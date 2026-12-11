@@ -32,7 +32,12 @@ import { existsSync, readdirSync, readFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import {
+  getLatestCompactionEntry,
+  sessionEntryToContextMessages,
+  estimateTokens,
+} from "@earendil-works/pi-coding-agent";
 
 // The fleet's 150k auto-compaction line. The extension compacts when the lane settles idle
 // (agent_settled) with context past 150000, so the peak before compaction is 150000 plus the work
@@ -64,6 +69,34 @@ function inFleet(): boolean {
 function isPermanentCompactFailure(message: string | undefined | null, aborted: boolean): boolean {
   if (aborted) return false;
   return /nothing to compact|too small/i.test(message ?? "");
+}
+
+// pi's keepRecentTokens default (settings-defaults.js: compaction.keepRecentTokens = 20000). The
+// compactor keeps roughly this many tokens of the most recent transcript and summarizes only what
+// precedes them. We read the grounded value rather than hardcode a guess; if a stage ever overrode
+// it this would be conservative-low, which only means we skip less often (safe).
+const KEEP_RECENT_TOKENS = 20000;
+
+// A CHEAP, DEFINITE-EMPTY pre-check: would a compaction be able to cut anything at all? pi's
+// prepareCompaction summarizes only the entries BEFORE the newest non-empty compaction's retained
+// tail and before the keep window; when a giant summary IS the recent bulk (R71's legacy lanes, or
+// any cacheRead-dominated over-line lane) there is nothing before the keep window, pi returns
+// undefined ("Nothing to compact"), and calling ctx.compact() makes pi SURFACE that as an error and
+// set the hc terminal to state 'error'. Here we replicate only the emptiness test, read-only:
+// everything after the newest compaction entry is the sole summarizable material (the summary is
+// never re-summarized). If that tail fits within the keep window, nothing precedes it -> skip. We
+// return true ONLY when confident nothing is compactable; any uncertainty (no compaction yet, can't
+// read entries) returns false so ctx.compact() still runs and the R70 pin catches a real refusal.
+function nothingPrecedesKeepWindow(ctxEntries: SessionEntry[]): boolean {
+  const latest = getLatestCompactionEntry(ctxEntries);
+  if (!latest) return false; // no compaction yet: a normal transcript, let compaction run
+  const compIdx = ctxEntries.findIndex((e) => e === latest || e.id === latest.id);
+  if (compIdx < 0) return false;
+  let tailTokens = 0;
+  for (let i = compIdx + 1; i < ctxEntries.length; i++) {
+    for (const msg of sessionEntryToContextMessages(ctxEntries[i])) tailTokens += estimateTokens(msg);
+  }
+  return tailTokens <= KEEP_RECENT_TOKENS;
 }
 
 const home = homedir();
@@ -333,6 +366,23 @@ export default function (pi: ExtensionAPI) {
     previousTokens = currentTokens;
     if (currentTokens <= COMPACT_AT || !wasBelow) return;
     const atHeight = currentTokens;
+    // Pre-check before calling ctx.compact(): if a compaction could not cut anything (a giant
+    // summary is the recent bulk, so nothing precedes the keep window), SKIP the call entirely.
+    // Calling ctx.compact() in that state makes pi surface a "Nothing to compact" error and set the
+    // hc terminal to state 'error'; skipping avoids the error, while the pinned previousTokens
+    // (already set to atHeight above) stops a re-fire at this height. Conservative: only skips when
+    // confident nothing is compactable (nothingPrecedesKeepWindow returns false on any doubt), so a
+    // real compaction still runs and the R70 pin catches an unexpected refusal.
+    try {
+      if (nothingPrecedesKeepWindow(ctx.sessionManager.buildContextEntries())) {
+        const line = `fleet-compact: nothing compactable before the keep window at ${atHeight}; skipping compaction (pin)`;
+        if (ctx.hasUI) ctx.ui.notify(line, "warning");
+        else console.error(line);
+        return;
+      }
+    } catch {
+      // Could not read the branch: fall through to ctx.compact() and let the R70 pin catch a refusal.
+    }
     // Do not await. On a TRANSIENT failure (a 429, an aborted compaction) reset the guard so the
     // next over-line settle retries (R65). On a PERMANENT failure ("Nothing to compact (session too
     // small)") do NOT reset: that happens when context is cacheRead-dominated (a large
