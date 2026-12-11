@@ -30,7 +30,7 @@
 
 import { existsSync, readdirSync, readFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -299,10 +299,13 @@ export default function (pi: ExtensionAPI) {
 
     // Otherwise the lane name is the hc terminal name; fleet-self.sh validates it is a fleet lane.
     let lane: string;
+    let labelFleet = "";
     try {
       const got = await pi.exec(hcBin(), ["get", termId, "--json"], { timeout: 10000 });
       if (got.code !== 0) return;
-      lane = (JSON.parse(got.stdout).name ?? "").trim();
+      const rec = JSON.parse(got.stdout);
+      lane = (rec.name ?? "").trim();
+      labelFleet = (rec.labels?.fleet ?? "").trim();
       if (!lane) return;
     } catch {
       return;
@@ -310,12 +313,28 @@ export default function (pi: ExtensionAPI) {
 
     try {
       const self = await pi.exec(scriptPath("fleet-self.sh"), [lane], { timeout: 10000 });
-      if (self.code !== 0) return; // Not a fleet lane: pi's default summary.
-      // fleet-self prints FLEET_DIR=<path> and LANE=<name>; confirm both agree with ours.
-      const out = self.stdout;
-      const selfDir = /^FLEET_DIR=(.*)$/m.exec(out)?.[1]?.trim();
-      const selfLane = /^LANE=(.*)$/m.exec(out)?.[1]?.trim();
-      if (selfDir !== fleetDir || selfLane !== lane) return;
+      if (self.code !== 0) {
+        // fleet-self.sh reads FLEET_DIR from the hc terminal argv, which a BASH-RESTARTED lane lacks
+        // (restarted as /bin/bash then `pi --session`, so FLEET_DIR is in the pi PROCESS env but not
+        // argv). We are already inside that process and inFleet() passed, so trust process.env
+        // FLEET_DIR when the hc label still names this fleet and FLEET_DIR is under ~/.claude/fleets
+        // -- this keeps the "is this really a fleet lane" intent (the label must match the fleet
+        // basename), it just no longer requires argv to carry FLEET_DIR. We fix it in the extension,
+        // not in a pack's restart-spawn code, because that spawn code lives outside this repo; the
+        // in-repo fix is here.
+        const fleetsRoot = join(home, ".claude", "fleets") + "/";
+        const trusted =
+          labelFleet !== "" &&
+          labelFleet === basename(fleetDir) &&
+          (fleetDir + "/").startsWith(fleetsRoot);
+        if (!trusted) return; // Not a fleet lane: pi's default summary.
+      } else {
+        // fleet-self prints FLEET_DIR=<path> and LANE=<name>; confirm both agree with ours.
+        const out = self.stdout;
+        const selfDir = /^FLEET_DIR=(.*)$/m.exec(out)?.[1]?.trim();
+        const selfLane = /^LANE=(.*)$/m.exec(out)?.[1]?.trim();
+        if (selfDir !== fleetDir || selfLane !== lane) return;
+      }
     } catch {
       return;
     }
