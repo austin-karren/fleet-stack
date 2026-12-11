@@ -41,6 +41,14 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 // 20k) land far under 200k after. (README § Compaction has the arithmetic.)
 const COMPACT_AT = 150000;
 
+// Token budget for the whole file-derived summary. STATE.md can be hundreds of KB on a long-running
+// lane; embedding it whole made the compaction LAND over 150k, so every later compaction found
+// nothing new to compact (R70/R71). We cap the summary to ~25000 tokens (~4 chars/token =
+// ~100000 chars) so a lane with a 300KB+ STATE.md compacts to well under the line. The
+// `## Decisions in force` section rides along in full regardless; only the rest of STATE.md (and
+// the queue/roster) is truncated, with the full file left on disk.
+const COMPACT_SUMMARY_BUDGET_CHARS = 100000;
+
 // Inside a fleet when FLEET_DIR names a real directory. Gates only the file-derived summary
 // (session_before_compact), whose source files exist only in a fleet; the 150k trigger is ungated.
 function inFleet(): boolean {
@@ -107,6 +115,27 @@ function queueSection(brief: string): string {
   return start === -1 ? "" : lines.slice(start).join("\n").trim();
 }
 
+// Extract one Markdown section whose heading matches `headingRe`, from that heading up to the next
+// same-or-higher-level heading. Empty string when the heading is not present.
+function extractSection(text: string, headingRe: RegExp): string {
+  const lines = text.split("\n");
+  let start = -1;
+  let level = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(#{1,6})\s+(.*)$/.exec(lines[i]);
+    if (!m) continue;
+    if (start === -1) {
+      if (headingRe.test(lines[i])) {
+        start = i;
+        level = m[1].length;
+      }
+      continue;
+    }
+    if (m[1].length <= level) return lines.slice(start, i).join("\n").trim();
+  }
+  return start === -1 ? "" : lines.slice(start).join("\n").trim();
+}
+
 function unreadInbox(dir: string): string[] {
   const inbox = join(dir, "inbox");
   if (!existsSync(inbox)) return [];
@@ -151,44 +180,78 @@ function laneFolder(fleetDir: string, lane: string): string | null {
   return null;
 }
 
-// Build the summary text from the lane's files. Returns null when there is nothing to summarise.
-// The summary carries STATE.md whole, so its `## Decisions in force` section (the rules a lane
-// adopted that live nowhere else) rides along. hasDecisions reports whether that heading is
-// present, so the handler can log its absence without ever requiring it (older STATE.md compact).
+// Build the summary text from the lane's files, capped to COMPACT_SUMMARY_BUDGET_CHARS so a huge
+// STATE.md cannot make the compaction land over 150k (R71). The `## Decisions in force` section
+// (the rules a lane adopted that live nowhere else) is included in FULL regardless; the rest of
+// STATE.md is the head up to the budget, then a truncation line naming the full file on disk. When
+// even Decisions-in-full plus the header exceeds the budget, overBudget is true and the handler
+// falls back to pi's default summary. hasDecisions reports whether the heading is present.
 function summaryFromFiles(
   fleetDir: string,
   lane: string,
   folder: string,
-): { summary: string; hasDecisions: boolean } {
+): { summary: string; hasDecisions: boolean; overBudget: boolean } {
   const isOrchestrator = folder === join(fleetDir, "orchestrator");
-  const stateText = readOr(join(folder, "STATE.md"), "(no STATE.md)").trim();
+  const statePath = join(folder, "STATE.md");
+  const stateText = readOr(statePath, "(no STATE.md)").trim();
   const hasDecisions = /^##\s+Decisions in force\s*$/im.test(stateText);
-  const parts: string[] = [
+  const decisions = extractSection(stateText, /^##\s+Decisions in force\s*$/i);
+
+  const header = [
     `# Compaction summary (from files, not the transcript) — ${lane}`,
     "",
-    "This lane's living state is on disk; the method rewrites it every turn. This summary is",
-    "those files verbatim, so it does not drift the way an iterative transcript summary would.",
-    "The lane's `## Decisions in force` section (inside STATE.md) carries the rules it adopted",
-    "during the run that are written nowhere else.",
-    "",
-    "## STATE.md",
-    "",
-    stateText,
+    "This lane's living state is on disk; the method rewrites it every turn. This summary carries",
+    "the lane's `## Decisions in force` section in full plus the head of STATE.md; the full file",
+    "stays on disk, so it does not drift the way an iterative transcript summary would.",
   ];
 
+  // Must-keep: header + the Decisions section in full. If that alone blows the budget, signal a
+  // fallback to pi's default summary rather than ship an over-budget summary.
+  const mustKeep = [...header];
+  if (decisions) mustKeep.push("", "## Decisions in force (verbatim)", "", decisions);
+  const mustKeepText = mustKeep.join("\n");
+  if (mustKeepText.length > COMPACT_SUMMARY_BUDGET_CHARS) {
+    return { summary: mustKeepText, hasDecisions, overBudget: true };
+  }
+
+  const parts = [...mustKeep];
+
+  // The rest of STATE.md (the head), truncated to whatever budget remains after the must-keep part.
+  // Reserve room for the truncation line itself so the whole summary stays within budget.
+  const truncLine = `... (STATE.md truncated; full file at ${statePath})`;
+  // 256-char margin covers the section separators ("\n\n## STATE.md\n\n", queue/inbox/roster
+  // headings) that are added around the slices but not themselves charged against the budget.
+  let remaining = COMPACT_SUMMARY_BUDGET_CHARS - mustKeepText.length - 256;
+  let stateSlice = stateText;
+  let stateTruncated = false;
+  if (stateSlice.length > remaining) {
+    stateSlice = stateSlice.slice(0, Math.max(0, remaining - truncLine.length - 1));
+    stateTruncated = true;
+  }
+  parts.push("", "## STATE.md", "", stateSlice);
+  if (stateTruncated) parts.push(truncLine);
+  remaining -= stateSlice.length + (stateTruncated ? truncLine.length : 0);
+
+  // Queue / inbox / roster, each added only while budget remains.
   const queue = queueSection(readOr(join(folder, "BRIEF.md"), ""));
-  if (queue) {
+  if (queue && queue.length < remaining) {
     parts.push("", "## BRIEF.md — task queue", "", queue);
+    remaining -= queue.length;
   }
 
   const inbox = unreadInbox(folder);
-  parts.push("", "## Unread inbox", "", inbox.length ? inbox.map((f) => `- ${f}`).join("\n") : "(none)");
-
-  if (isOrchestrator) {
-    parts.push("", "## ROSTER.md", "", readOr(join(fleetDir, "ROSTER.md"), "(no ROSTER.md)").trim());
+  const inboxText = inbox.length ? inbox.map((f) => `- ${f}`).join("\n") : "(none)";
+  if (inboxText.length < remaining) {
+    parts.push("", "## Unread inbox", "", inboxText);
+    remaining -= inboxText.length;
   }
 
-  return { summary: parts.join("\n"), hasDecisions };
+  if (isOrchestrator) {
+    const roster = readOr(join(fleetDir, "ROSTER.md"), "(no ROSTER.md)").trim();
+    if (roster.length < remaining) parts.push("", "## ROSTER.md", "", roster);
+  }
+
+  return { summary: parts.join("\n"), hasDecisions, overBudget: false };
 }
 
 // Build the file-derived compaction result for a resolved lane, and append one audit line (plus a
@@ -199,8 +262,13 @@ function summaryResult(
   fleetDir: string,
   lane: string,
   folder: string,
+  defaulted: (why: string, folder?: string) => undefined,
 ) {
-  const { summary, hasDecisions } = summaryFromFiles(fleetDir, lane, folder);
+  const { summary, hasDecisions, overBudget } = summaryFromFiles(fleetDir, lane, folder);
+
+  // Even the capped summary (Decisions in full + header) is over budget: fall back to pi's default
+  // summary rather than ship an over-budget summary that would land over 150k (R71).
+  if (overBudget) return defaulted(`summary over budget even after cap for ${lane}`, folder);
 
   // One audit line in the lane's log; a second line when the decisions section was absent, so a
   // thin summary is visible after the fact. Its absence never blocks the compaction.
@@ -343,7 +411,7 @@ export default function (pi: ExtensionAPI) {
     const orchAddr = readOr(join(orchDir, "HC_ADDR"), "").trim();
     if (orchAddr && orchAddr === termId) {
       const orchName = readOr(join(orchDir, "NAME"), "orchestrator").trim() || "orchestrator";
-      return summaryResult(event, fleetDir, orchName, orchDir);
+      return summaryResult(event, fleetDir, orchName, orchDir, defaulted);
     }
 
     // Otherwise the lane name is the hc terminal name; fleet-self.sh validates it is a fleet lane.
@@ -392,7 +460,7 @@ export default function (pi: ExtensionAPI) {
     const folder = laneFolder(fleetDir, lane);
     if (!folder) return defaulted(`no lane folder for ${lane}`);
 
-    return summaryResult(event, fleetDir, lane, folder);
+    return summaryResult(event, fleetDir, lane, folder, defaulted);
 
   });
 }
