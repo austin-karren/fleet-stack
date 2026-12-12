@@ -188,11 +188,15 @@ never a handoff (CONTEXT-METER § At the line). Measurement of **other lanes** i
 job; the orchestrator still measures itself (`context-of.sh` on its own id, or the pane footer) and
 is cycled in place the same way.
 
+A hand cycle compacts only a lane over the line, with `/fleet-cycle`, never a raw `/compact`;
+every other lane gets reload + resume only (CONTEXT-METER § At the line).
+
 The cycle is the extension's own: **nobody sends `/reload` to a lane for a compaction-code change.**
 After a change to the `fleet-compact` plugin (or any skill) lands and installs, the next 150k
 crossing reloads the lane and it picks up the new code by itself — nobody reloads itself, and the
-orchestrator never reloads a lane to apply a plugin change. A human `/reload` is only ever a manual
-act outside the cycle.
+orchestrator never reloads a lane to apply a plugin change in the normal course. The one exception
+is the one-time post-merge cycle: sessions that predate a plugin merge cannot reload themselves, so
+the orchestrator (or the user) sends `/reload` once to each (CONTEXT-METER § At the line).
 Orchestrator succession is a separate, user-named act (§ 9b), never a context handoff.
 
 ## 9a. Judge the router
