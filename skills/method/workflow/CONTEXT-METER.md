@@ -80,11 +80,8 @@ STATE.md, BRIEF task queue and inbox. pi finishes the compaction well before 200
 Compaction has the mechanism and the arithmetic — it is the extension, not a `settings.json`
 reserve, so it is model- and router-independent; `agent_settled` not `turn_end`, so the cycle runs
 between tasks and never aborts a run). The reload means a lane always picks up the latest
-plugin/skill code after a crossing. A crossing counts only on a MEASURED reading: real assistant
-usage must back the figure since the latest compaction, so a projection-only number after a reload
-is unknown and never fires a cycle (#41). A session under the line, or too small to compact, is
-skipped cleanly (no compaction call, no error, no reload). Lanes and orchestrators do **not** hand
-off for context — the harness compacts, reloads and resumes them in place.
+plugin/skill code after a crossing. Lanes and orchestrators do **not** hand off for context — the
+harness compacts, reloads and resumes them in place.
 
 The `fleet-compact` extension makes that compaction summary come from the lane's files, not its
 transcript, so what survives is the method's written record (`orchestrator/STATE.md`, the lane's
@@ -97,6 +94,14 @@ runtime** (a fresh `session_start` with `reason: reload`), and **no leftover `.f
 marker** in the session dir — not from the fact that the command was dispatched. A compaction that
 landed but did not reload (a busy runtime deferring, a blocked reload) leaves the lane on its old
 code, so "the next crossing picks up the new code" holds only when the reload actually happened.
+
+**A hand cycle uses `/fleet-cycle`, never a raw `/compact`.** When an orchestrator cycles a lane by
+hand, send `/fleet-cycle`: it skips a session too small to compact, while a raw `/compact` does not
+and pi answers "Nothing to compact (session too small)", which leaves the lane in hc state `error`
+(the 2026-12 incident, #41). Only cycle a lane that is at or near the line, or that needs the
+reload. A lane that only needs new plugin code gets `/reload` alone, with no compaction. A "Nothing
+to compact" after a hand `/compact` is a failed command, not a lane fault: a one-line nudge recovers
+the lane (t121 did).
 
 What the fleet still watches:
 
