@@ -164,9 +164,11 @@ does **not** reload and does **not** persist the marker — no compaction, no re
 **Reload decision.** The cycle reloads on *every* 150k crossing by default (Austin's ruling), so a
 lane always runs the latest plugin/skill code after a crossing — **nobody reloads itself**, and a
 human or the orchestrator never sends `/reload` to a lane to apply a compaction-code change; the
-next crossing does it. The only argument against is the reload cost (~26k: the system prompt and
-skills are re-sent on the fresh runtime). The decision point is left visible in the `/fleet-cycle`
-handler so it can be revisited.
+next crossing does it. The reload cost is ~0: the cached system-prompt prefix survives the reload
+and the compaction already rewrote the summary and kept window, so the first turn after the cycle is
+within measurement noise of a compact-without-reload turn (measured cacheRead 55,760 / cacheWrite
+37,178 with the reload, vs 55,760 / 37,512 without). The decision point is left visible in the
+`/fleet-cycle` handler so it can be revisited.
 
 **Verify, never trust a sent command.** `/fleet-cycle` is a command the extension *sends* itself; a
 sent command is a request, not a result. Confirm the cycle actually ran from the session file and
