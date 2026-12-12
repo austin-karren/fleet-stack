@@ -184,9 +184,9 @@ extension compacts, reloads and resumes the orchestrator and every lane on its o
 `agent_settled` once context crosses 150000 it dispatches its own `/fleet-cycle`: compact, then
 `ctx.reload()`, then a resume prompt), and finishes before 200k; it fires only on a measured crossing
 (real usage backs the reading, so a post-reload projection never fires, #41) and skips a session that
-is under the line or too small. No lane or orchestrator hands off for context. A lane the sweep reads past 200k is a failed cycle it reports as BLOCKED to the user,
-never a handoff (CONTEXT-METER § At the line). Measurement of **other lanes** is the sweep worker's
-job; the orchestrator still measures itself (`context-of.sh` on its own id, or the pane footer) and
+is under the line or too small. No lane or orchestrator hands off for context. A lane the sweep
+reads past 200k is a failed cycle it reports as BLOCKED to the user, never a handoff
+(CONTEXT-METER § At the line). Measurement of **other lanes** is the sweep worker's job; the orchestrator still measures itself (`context-of.sh` on its own id, or the pane footer) and
 is cycled in place the same way.
 
 The cycle is the extension's own: **nobody sends `/reload` to a lane for a compaction-code change.**
