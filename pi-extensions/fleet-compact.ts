@@ -358,6 +358,31 @@ interface CycleMarker {
   fleet: boolean;
   folder?: string;
   lane?: string;
+  // The MCP server namespaces present BEFORE the reload (e.g. ["mcp__fslocal", "mcp__stripe"]).
+  // The new runtime polls pi.getAllTools() until every one of these namespaces has its tools back
+  // (the server has reconnected) before sending the resume, so the resume turn does not run while
+  // mcp_servers/codemode are still mid-rebind — which is what left a `{codemode:null,...}` section
+  // delta whose next turn added a 5th cache_control block and 400'd (R85). Empty = nothing to wait
+  // for (no MCP servers: a plain reload resumes immediately).
+  mcpNamespaces?: string[];
+}
+
+// The MCP namespaces a session is carrying, read from tool names. Pi names every MCP tool
+// `mcp__<server>__<tool>` (docs § Find tools), so the namespace is the `mcp__<server>` prefix. We
+// gate the resume on these because a reconnecting MCP server is exactly what moves the codemode /
+// mcp_servers system sections after session_start: pi re-adds the section when the server's tools
+// arrive, and pi.getAllTools() reflects that arrival LIVE (unlike ctx.getSystemPrompt(), which only
+// recomputes sections when a prompt starts — so polling the prompt string can never see the rebind).
+function mcpNamespacesFromTools(toolNames: readonly string[]): string[] {
+  const ns = new Set<string>();
+  for (const name of toolNames) {
+    // mcp__<server>__<tool>: split on the `__` delimiter. The server name may itself contain single
+    // underscores (mcp__dev_radius__read), so take the second `__`-delimited segment, not the first
+    // underscore. parts = ["mcp", "<server>", "<tool...>"].
+    const parts = name.split("__");
+    if (parts.length >= 3 && parts[0] === "mcp" && parts[1]) ns.add(`mcp__${parts[1]}`);
+  }
+  return [...ns];
 }
 
 // The marker is keyed to the SESSION id, not just the session DIR: getSessionDir() is the cwd slug,
@@ -604,12 +629,17 @@ export default function (pi: ExtensionAPI) {
         const sessionDir = ctx.sessionManager.getSessionDir();
         const sessionId = ctx.sessionManager.getSessionId();
         const lane = await resolveLaneQuiet(pi);
+        // Record which MCP namespaces this runtime carries NOW, so the new runtime waits for exactly
+        // those servers to reconnect before resuming (R85). Read before the reload, on the old frame,
+        // where every server is connected.
+        const mcpNamespaces = mcpNamespacesFromTools(pi.getAllTools().map((t) => t.name));
         writeMarker(sessionDir, sessionId, {
           cycledAt: new Date().toISOString(),
           sessionId,
           fleet: !!lane,
           folder: lane?.folder,
           lane: lane?.lane,
+          mcpNamespaces,
         });
         // Only reload when the runtime is idle. A beat/event queued DURING the compaction is flushed
         // by compaction_end before onComplete, so a run can be in flight here; ctx.reload() would
@@ -680,40 +710,72 @@ export default function (pi: ExtensionAPI) {
   // under the line, and the marker, not the token height, gates the resume. Only reason "reload"
   // (not startup/new/resume/fork) carries a cycle.
   //
-  // CRUCIAL (R79): the resume prompt must NOT be sent synchronously from session_start. At that
-  // point the runtime's resources (MCP servers, codemode) have not rebound yet, so a turn started
-  // here carries a system delta of `{codemode:null, mcp_servers:null}`; the FOLLOWING turn re-sets
-  // them, which makes Claude see >4 cache_control blocks ("A maximum of 4 blocks with cache_control
-  // may be provided. Found 5") and 400 the turn, losing its input. We therefore DEFER the resume to
-  // a macrotask (setTimeout) so it is sent AFTER session_start, resources_discover and the runtime's
-  // resource rebind have run, by which point the codemode/mcp system sections are present and no
-  // later turn adds a 5th cache_control block.
+  // CRUCIAL (R79/R85): the resume prompt must NOT be sent until the new runtime's RESOURCE sections
+  // (mcp_servers, codemode) have rebound. If it is sent too early, the resume turn carries a system
+  // delta of e.g. `{codemode:null, mcp_servers:null}` (or `{mcp_servers:set, codemode:null}` —
+  // codemode rebinds LATER than mcp); the FOLLOWING turn re-sets the missing section, and Claude
+  // then sees >4 cache_control blocks ("A maximum of 4 blocks with cache_control may be provided.
+  // Found 5") and 400s the turn, losing its input (upstream pi bug:
+  // https://github.com/earendil-works/pi/issues/13035).
   //
-  // Why a timer and not an event: `agent_settled` never fires after a reload with no active run (the
-  // resume IS what would start one — a deadlock), so it cannot carry the resume. `mcp_servers_change`
-  // DOES fire after servers connect, but HANDLING it "marks the extension as the one that connects
-  // registered servers" (docs § mcp_servers_change) — a side effect this extension must not take on.
-  // A macrotask after session_start is the smallest safe hook. The delay is 0: the rebind runs in
-  // the reload flow, which completes before a macrotask scheduled from session_start executes; the
-  // live proof confirms the post-resume turn carries no sections delta. A pendingResumeTimer guards
-  // against a second reload clobbering an unsent resume (clear the old timer, keep one pending).
+  // A fixed `setTimeout(0)` is NOT enough: it is a guess at timing, and the MCP servers (hence the
+  // codemode / mcp_servers sections) rebind AFTER it fires (R85). It cannot poll ctx.getSystemPrompt()
+  // either: that string only recomputes when a prompt STARTS, so between session_start and the resume
+  // it never shows the rebind (verified live — codemode stayed absent for 8s). The live signal is
+  // pi.getAllTools(): an MCP server's tools appear in it the moment the server reconnects (verified:
+  // the server's 16 tools showed up at ~600ms). So we POLL pi.getAllTools() until every MCP namespace
+  // present before the reload (marker.mcpNamespaces) has its tools back, THEN send the resume.
+  // Bounded at RESUME_WAIT_MS: on timeout we resume ANYWAY with a logged warning, so a lane is never
+  // left un-resumed; the happy path waits for the real reconnect.
+  //
+  // Why poll and not an event: `agent_settled` never fires after a reload with no active run (the
+  // resume IS what would start one — a deadlock). `mcp_servers_change` fires only for servers an
+  // extension REGISTERS, and HANDLING it "marks the extension as the one that connects registered
+  // servers" (docs § mcp_servers_change) — a role this extension must not take on. A bounded poll of
+  // getAllTools() has no such side effect and covers mcp.json servers too. A single pending poll is
+  // kept (a second reload clears the prior loop before starting its own), preserving one resume.
+  const RESUME_WAIT_MS = 10_000;
+  const RESUME_POLL_MS = 100;
   let pendingResumeTimer: ReturnType<typeof setTimeout> | null = null;
-  const scheduleResume = (prompt: string) => {
+  const scheduleResume = (ctx: ExtensionContext, wantNamespaces: string[], prompt: string) => {
     if (pendingResumeTimer) clearTimeout(pendingResumeTimer);
-    pendingResumeTimer = setTimeout(() => {
+    const deadline = Date.now() + RESUME_WAIT_MS;
+    const poll = () => {
       pendingResumeTimer = null;
+      let ready = true;
+      try {
+        const have = new Set(mcpNamespacesFromTools(pi.getAllTools().map((t) => t.name)));
+        ready = wantNamespaces.every((ns) => have.has(ns));
+      } catch {
+        // Cannot read the tools: do not spin on it; resume now rather than risk never resuming.
+        ready = true;
+      }
+      if (!ready && Date.now() < deadline) {
+        pendingResumeTimer = setTimeout(poll, RESUME_POLL_MS);
+        return;
+      }
+      if (!ready) {
+        const line = `fleet-compact: MCP servers ${wantNamespaces.join(",")} did not reconnect within ${RESUME_WAIT_MS}ms; resuming anyway`;
+        if (ctx.hasUI) ctx.ui.notify(line, "warning");
+        else console.error(line);
+      }
       pi.sendUserMessage(prompt);
-    }, 0);
+    };
+    // First check on a macrotask so session_start returns before we poll.
+    pendingResumeTimer = setTimeout(poll, 0);
   };
   pi.on("session_start", (event, ctx) => {
     if (event.reason !== "reload") return;
     const marker = takeMarker(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId());
     if (!marker) return; // a plain reload, nothing to resume
+    const wantNamespaces = marker.mcpNamespaces ?? [];
     if (marker.fleet && marker.folder) {
       // In a fleet: point at the real living-state paths, mirroring how summaryFromFiles resolves
       // the lane folder, so the lane re-grounds from disk and carries on.
       const folder = marker.folder;
       scheduleResume(
+        ctx,
+        wantNamespaces,
         [
           "You just compacted and reloaded (the fleet-compact cycle). Re-read your living state and",
           "carry on where you left off — do not restart your task:",
@@ -724,7 +786,7 @@ export default function (pi: ExtensionAPI) {
       );
     } else {
       // Outside a fleet: a short nudge, nothing else.
-      scheduleResume("You just compacted and reloaded. Continue where you left off.");
+      scheduleResume(ctx, wantNamespaces, "You just compacted and reloaded. Continue where you left off.");
     }
   });
 
