@@ -115,6 +115,70 @@ function nothingPrecedesKeepWindow(ctxEntries: SessionEntry[]): boolean {
   return tailTokens <= KEEP_RECENT_TOKENS;
 }
 
+// --- #41: trustworthy-reading predicates ----------------------------------------------------------
+// A ContextUsage.tokens reading is a MEASUREMENT only when real assistant usage backs it since the
+// latest compaction. Pi 1.9.1's getContextUsage() otherwise falls back to a chars/4 projection
+// (estimateProjectedContextTokens) with no assistant usage behind it; the trigger used to treat that
+// as a real crossing. These are pure over session entries so they unit-test without pi.
+export type EntryLike = { type: string; message?: { role: string; stopReason?: string; usage?: UsageLike } };
+export interface UsageLike {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  totalTokens?: number;
+}
+
+// pi's calculateContextTokens: totalTokens, else the sum of the four usage fields.
+export function usageContextTokens(usage: UsageLike): number {
+  return usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+}
+
+// Mirrors pi's getAssistantUsage: an aborted, error or zero-usage assistant message is not a measurement.
+function realAssistantUsage(message: EntryLike["message"]): UsageLike | undefined {
+  if (!message || message.role !== "assistant") return undefined;
+  if (message.stopReason === "aborted" || message.stopReason === "error") return undefined;
+  if (!message.usage || usageContextTokens(message.usage) <= 0) return undefined;
+  return message.usage;
+}
+
+// True when a real assistant usage entry follows the latest compaction (or anywhere, with none).
+export function hasUsageSinceCompaction(entries: readonly EntryLike[]): boolean {
+  let start = 0;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].type === "compaction") {
+      start = i + 1;
+      break;
+    }
+  }
+  for (let i = start; i < entries.length; i++) {
+    if (entries[i].type === "message" && realAssistantUsage(entries[i].message)) return true;
+  }
+  return false;
+}
+
+// The trigger's reading: the number only when it is a measurement, else null (unknown).
+export function trustworthyTokens(reading: number | null | undefined, entries: readonly EntryLike[]): number | null {
+  if (reading === null || reading === undefined) return null;
+  return hasUsageSinceCompaction(entries) ? reading : null;
+}
+
+// A crossing: a MEASURED above-line reading whose previous reading was below the line or absent (the
+// first measured over-line reading still fires, R65). A previous above-line reading is not a new
+// crossing (R66). Callers pass only trustworthy readings.
+export function isRealCrossing(previous: number | null | undefined, current: number | null, compactAt: number): boolean {
+  if (current === null) return false;
+  if (current <= compactAt) return false;
+  return previous === null || previous === undefined || previous <= compactAt;
+}
+
+// Skip ctx.compact() (no call, no error) when the real context is under the line, or nothing precedes
+// the keep window (pi's "session too small" refusal).
+export function shouldSkipCompaction(realTokens: number | null, compactAt: number, nothingCompactable: boolean): boolean {
+  if (nothingCompactable) return true;
+  return realTokens !== null && realTokens <= compactAt;
+}
+
 const home = homedir();
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -590,9 +654,17 @@ export default function (pi: ExtensionAPI) {
         // Conservative: only skips when confident nothing is compactable (nothingPrecedesKeepWindow
         // returns false on any doubt), so a real compaction still runs and the R70 pin catches a refusal.
         try {
-          if (nothingPrecedesKeepWindow(ctx.sessionManager.buildContextEntries())) {
-            previousTokens = atHeight;
-            const line = `fleet-compact: nothing compactable before the keep window at ${atHeight}; skipping compaction (pin)`;
+          // #41 defence in depth: a stray or hand-sent /fleet-cycle on a session whose real context is
+          // under the line, or too small to compact, takes this clean skip (pin, no error, no reload, no
+          // marker). The real context is the backed reading only; a projection-only figure is unknown.
+          const entries = ctx.sessionManager.buildContextEntries();
+          const realTokens = trustworthyTokens(ctx.getContextUsage()?.tokens ?? null, ctx.sessionManager.getBranch() as EntryLike[]);
+          const nothing = nothingPrecedesKeepWindow(entries);
+          if (shouldSkipCompaction(realTokens, COMPACT_AT, nothing)) {
+            // Pin only a measured height: an unknown reading must not become the previous value (#41).
+            if (realTokens !== null) previousTokens = realTokens;
+            const why = nothing ? "nothing compactable before the keep window" : `real context ${realTokens} is under the line`;
+            const line = `fleet-compact: ${why} at ${atHeight}; skipping compaction (pin)`;
             if (ctx.hasUI) ctx.ui.notify(line, "warning");
             else console.error(line);
             return;
@@ -616,7 +688,8 @@ export default function (pi: ExtensionAPI) {
         });
 
         if (outcome === "permanent") {
-          previousTokens = atHeight; // pin: do not retry this height (R70)
+          // Pin: do not retry this height (R70). Only a measured height is pinned (#41).
+          if (trustworthyTokens(atHeight, ctx.sessionManager.getBranch() as EntryLike[]) !== null) previousTokens = atHeight;
           const line = `fleet-compact: nothing to compact at ${atHeight} (cacheRead-dominated); not retrying until success or a drop below the line`;
           if (ctx.hasUI) ctx.ui.notify(line, "warning");
           else console.error(line);
@@ -685,14 +758,19 @@ export default function (pi: ExtensionAPI) {
       pi.sendUserMessage("/fleet-cycle", { expandPromptTemplates: true });
       return;
     }
-    const currentTokens = ctx.getContextUsage()?.tokens ?? null;
+    // #41: a projection-only reading (no real assistant usage since the latest compaction) is unknown,
+    // not a measurement. It neither fires nor writes previousTokens, so it cannot make the next
+    // reading look like a crossing. trustworthyTokens returns null for it.
+    const currentTokens = trustworthyTokens(
+      ctx.getContextUsage()?.tokens ?? null,
+      ctx.sessionManager.getBranch() as EntryLike[],
+    );
     if (currentTokens === null) return;
     // No fleet gate: the trigger compacts any pi session at 150k. Only the file summary is
     // fleet-scoped (session_before_compact); outside a fleet pi's default transcript summary runs.
-    const wasBelow =
-      previousTokens === undefined || previousTokens === null || previousTokens <= COMPACT_AT;
+    const crossed = isRealCrossing(previousTokens, currentTokens, COMPACT_AT);
     previousTokens = currentTokens;
-    if (currentTokens <= COMPACT_AT || !wasBelow) return;
+    if (!crossed) return;
     if (cycleInFlight) return; // a /fleet-cycle is already running; do not dispatch a second
     cycleInFlight = true;
     cycleHeight = currentTokens;

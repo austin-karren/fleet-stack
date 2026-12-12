@@ -80,8 +80,11 @@ STATE.md, BRIEF task queue and inbox. pi finishes the compaction well before 200
 Compaction has the mechanism and the arithmetic — it is the extension, not a `settings.json`
 reserve, so it is model- and router-independent; `agent_settled` not `turn_end`, so the cycle runs
 between tasks and never aborts a run). The reload means a lane always picks up the latest
-plugin/skill code after a crossing. Lanes and orchestrators do **not** hand off for context — the
-harness compacts, reloads and resumes them in place.
+plugin/skill code after a crossing. A crossing counts only on a MEASURED reading: real assistant
+usage must back the figure since the latest compaction, so a projection-only number after a reload
+is unknown and never fires a cycle (#41). A session under the line, or too small to compact, is
+skipped cleanly (no compaction call, no error, no reload). Lanes and orchestrators do **not** hand
+off for context — the harness compacts, reloads and resumes them in place.
 
 The `fleet-compact` extension makes that compaction summary come from the lane's files, not its
 transcript, so what survives is the method's written record (`orchestrator/STATE.md`, the lane's
