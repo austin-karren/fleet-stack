@@ -228,8 +228,8 @@ Teardown stops the lane's unit: `systemctl --user stop fleet-<fleet>-<name>.time
 
 ## Succession (user-named only)
 
-Succession is never a context handoff — pi compacts every lane and the orchestrator in place at
-150k (CONTEXT-METER § At the line). The only succession is the one the **user** names: process
+Succession is never a context handoff — the `fleet-compact` extension compacts, reloads and resumes
+every lane and the orchestrator in place at 150k (CONTEXT-METER § At the line). The only succession is the one the **user** names: process
 death, a model switch he wants, his choice (`fleet` § 9b). It is a manual kill-and-respawn the
 user triggers; there is no script.
 

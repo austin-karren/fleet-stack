@@ -143,21 +143,44 @@ do both, or each skill loads twice.
 
 The fleet relies on pi compacting a lane at ~150k tokens and finishing before 200k, so no lane or
 orchestrator hands off for context. The `fleet-compact` pi extension (`pi-extensions/fleet-compact.ts`,
-linked in by the installer) owns this: on `agent_settled` (when the session goes idle), in **any pi
-session** (the trigger is not fleet-gated), it reads `ctx.getContextUsage()` and fires
-`ctx.compact()` once context has crossed 150000 tokens. Only the file-derived summary is
-fleet-scoped (below); outside a fleet pi's own default transcript summary runs. It triggers on
-`agent_settled`, not `turn_end`: compacting from `turn_end` fires
-mid tool-chain and aborts the lane's run, killing its boundary event, whereas `agent_settled` is the
-final idle boundary, so compaction runs between tasks and never aborts a run. The guard resets after
-a compaction lands on *either* outcome: on success, so the extension is not compact-once and a
-second crossing in the same lane fires again; on failure (e.g. a 429), so the lane retries on its
-next settle instead of growing to 200k.
+linked in by the installer) owns the whole **compact → reload → resume** cycle: on `agent_settled`
+(when the session goes idle), in **any pi session** (the trigger is not fleet-gated), it reads
+`ctx.getContextUsage()` and once context has crossed 150000 tokens it dispatches its own
+`/fleet-cycle` command (via `pi.sendUserMessage("/fleet-cycle", { expandPromptTemplates: true })` —
+only a command handler holds the `ExtensionCommandContext` that carries `ctx.reload()`). The command
+runs the same pre-check and `ctx.compact()`, and **only on a successful compaction** persists a
+cycle marker and calls `ctx.reload()`; the new runtime's `session_start` (`reason: "reload"`) reads
+and clears the marker and sends the lane a resume prompt. Only the file-derived summary and the
+fleet resume prompt are fleet-scoped; outside a fleet pi's default transcript summary runs and the
+resume is a short "continue where you left off". It triggers on `agent_settled`, not `turn_end`:
+compacting from `turn_end` fires mid tool-chain and aborts the lane's run, killing its boundary
+event, whereas `agent_settled` is the final idle boundary, so the cycle runs between tasks and never
+aborts a run. The guard resets after a compaction lands on *either* outcome: on success, so the
+extension is not compact-once and a second crossing in the same lane fires again; on failure (e.g. a
+429), so the lane retries on its next settle instead of growing to 200k. A failed or skipped
+compaction (a 429, an abort, the R70 "nothing to compact" pin, the `nothingPrecedesKeepWindow` skip)
+does **not** reload and does **not** persist the marker — no compaction, no reload, no resume.
 
-A lane that loads the extension while **already** over the line (via `/reload` or a restart)
+**Reload decision.** The cycle reloads on *every* 150k crossing by default (Austin's ruling), so a
+lane always runs the latest plugin/skill code after a crossing — **nobody reloads itself**, and a
+human or the orchestrator never sends `/reload` to a lane to apply a compaction-code change; the
+next crossing does it. The reload cost is ~0: the cached system-prompt prefix survives the reload
+and the compaction already rewrote the summary and kept window, so the first turn after the cycle is
+within measurement noise of a compact-without-reload turn (measured cacheRead 55,760 / cacheWrite
+37,178 with the reload, vs 55,760 / 37,512 without). The decision point is left visible in the
+`/fleet-cycle` handler so it can be revisited.
+
+**Verify, never trust a sent command.** `/fleet-cycle` is a command the extension *sends* itself; a
+sent command is a request, not a result. Confirm the cycle actually ran from the session file and
+the lane's log (the `CompactionEntry`, the marker, the `session_start reason: reload` resume
+message, the first post-resume turn, context dropping under the line), never from the fact that the
+command was dispatched.
+
+A lane that loads the extension while **already** over the line (via a human `/reload` or a restart
+— not the cycle's own reload, which only follows a compaction that already dropped it under the line)
 compacts on its **next settle**, not at reload — `/reload` is not a model turn, so `agent_settled`
-has not fired. To compact an idle over-the-line lane now, send it a one-line prompt (any short
-message): the nudge ends a turn, `agent_settled` fires, and it compacts.
+has not fired. To cycle an idle over-the-line lane now, send it a one-line prompt (any short
+message): the nudge ends a turn, `agent_settled` fires, and it cycles.
 
 The rule is in the extension, not `settings.json`, on purpose. pi *does* let an extension trigger
 compaction at a fixed threshold (`ctx.getContextUsage()` + `ctx.compact()`; see

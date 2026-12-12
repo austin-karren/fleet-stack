@@ -1,9 +1,13 @@
 /**
- * Compaction — this extension owns compaction end to end: it both *triggers* compaction at 150k
- * (in any pi session) and *summarises* from a fleet lane's files (in a fleet).
+ * Compaction — this extension owns the compact -> reload -> resume CYCLE end to end: it *triggers*
+ * compaction at 150k (in any pi session), *summarises* from a fleet lane's files (in a fleet), and
+ * on a successful compaction *reloads* the runtime and *resumes* the lane from the new frame.
  *
- * 1. Trigger (`agent_settled`): in ANY pi session, fire `ctx.compact()` once context has crossed
- *    150000 tokens and the session goes idle. This is the 150k auto-compaction rule, in the
+ * 1. Trigger (`agent_settled` -> `/fleet-cycle`): in ANY pi session, once context has crossed
+ *    150000 tokens and the session goes idle, dispatch the `/fleet-cycle` command (which only a
+ *    command handler can do, because `ctx.reload()` is on `ExtensionCommandContext` only). The
+ *    command runs the same pre-check and `ctx.compact()` as before; ONLY on a successful compaction
+ *    it persists a cycle marker and calls `ctx.reload()`. This is the 150k auto-compaction rule, in the
  *    extension so it ships with fleet-stack and is model- and router-independent (no per-model
  *    reserve list, no provider/modelId key that differs under the router). It is on `agent_settled`,
  *    not `turn_end`: compacting from turn_end fires mid tool-chain and aborts the running run, which
@@ -28,11 +32,23 @@
  * is listed in package.json pi.extensions. Reload after an edit with /reload.
  */
 
-import { existsSync, readdirSync, readFileSync, appendFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  appendFileSync,
+  writeFileSync,
+  unlinkSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ExtensionCommandContext,
+  SessionEntry,
+} from "@earendil-works/pi-coding-agent";
 import {
   getLatestCompactionEntry,
   sessionEntryToContextMessages,
@@ -326,6 +342,142 @@ function summaryResult(
   };
 }
 
+// --- The cycle marker (survives the reload) --------------------------------------------------
+//
+// In-memory extension state is gone after ctx.reload() (a fresh runtime). To carry "a cycle just
+// ran, resume me" across the reload we persist a small marker FILE keyed to the session, under the
+// session's own dir (ctx.sessionManager.getSessionDir(), a stable per-session path the docs expose
+// on ReadonlySessionManager). A file is chosen over a custom session entry because the marker must
+// NOT become part of the transcript (it would be re-summarised next compaction and could re-trigger
+// a resend); a dir-local file is out-of-band, is removed the instant it is read, and is trivially
+// greppable for the live proof. The marker records that a cycle ran and, in a fleet, the lane
+// folder, so the resume prompt can point at the real STATE.md / BRIEF / inbox paths.
+interface CycleMarker {
+  cycledAt: string;
+  sessionId: string;
+  fleet: boolean;
+  folder?: string;
+  lane?: string;
+  // The MCP server namespaces present BEFORE the reload (e.g. ["mcp__fslocal", "mcp__stripe"]).
+  // The new runtime polls pi.getAllTools() until every one of these namespaces has its tools back
+  // (the server has reconnected) before sending the resume, so the resume turn does not run while
+  // mcp_servers/codemode are still mid-rebind — which is what left a `{codemode:null,...}` section
+  // delta whose next turn added a 5th cache_control block and 400'd (R85). Empty = nothing to wait
+  // for (no MCP servers: a plain reload resumes immediately).
+  mcpNamespaces?: string[];
+}
+
+// The MCP namespaces a session is carrying, read from tool names. Pi names every MCP tool
+// `mcp__<server>__<tool>` (docs § Find tools), so the namespace is the `mcp__<server>` prefix. We
+// gate the resume on these because a reconnecting MCP server is exactly what moves the codemode /
+// mcp_servers system sections after session_start: pi re-adds the section when the server's tools
+// arrive, and pi.getAllTools() reflects that arrival LIVE (unlike ctx.getSystemPrompt(), which only
+// recomputes sections when a prompt starts — so polling the prompt string can never see the rebind).
+function mcpNamespacesFromTools(toolNames: readonly string[]): string[] {
+  const ns = new Set<string>();
+  for (const name of toolNames) {
+    // mcp__<server>__<tool>: split on the `__` delimiter. The server name may itself contain single
+    // underscores (mcp__dev_radius__read), so take the second `__`-delimited segment, not the first
+    // underscore. parts = ["mcp", "<server>", "<tool...>"].
+    const parts = name.split("__");
+    if (parts.length >= 3 && parts[0] === "mcp" && parts[1]) ns.add(`mcp__${parts[1]}`);
+  }
+  return [...ns];
+}
+
+// The marker is keyed to the SESSION id, not just the session DIR: getSessionDir() is the cwd slug,
+// so two sessions in one cwd (a `--session` resume, a slug collision) would share one
+// `.fleet-cycle-marker.json` and one session's reload could take another's resume or a stale one
+// (R80). `.fleet-cycle-<sessionId>.json` is per session, and takeMarker re-checks the id inside.
+function markerPath(sessionDir: string, sessionId: string): string {
+  return join(sessionDir, `.fleet-cycle-${sessionId}.json`);
+}
+
+function writeMarker(sessionDir: string, sessionId: string, marker: CycleMarker): void {
+  try {
+    writeFileSync(markerPath(sessionDir, sessionId), JSON.stringify(marker));
+  } catch {
+    // A failed marker write only means no resume after the reload; it must not throw.
+  }
+}
+
+// Remove a marker if it is still on disk. Used after `await ctx.reload()`: on a SUCCESSFUL reload
+// the new runtime's session_start already consumed (deleted) it, so this is a no-op; on a BLOCKED
+// reload (the reload returned into the old frame without replacing it) the marker is still there and
+// this clears it, so a later unrelated /reload never consumes a stale marker and injects a stray
+// resume (R78). A failed unlink must not throw.
+function clearMarker(sessionDir: string, sessionId: string): void {
+  try {
+    unlinkSync(markerPath(sessionDir, sessionId));
+  } catch {
+    /* already gone, or unwritable: nothing to clear */
+  }
+}
+
+// Read AND delete in one step: the marker gates resume, and clearing it BEFORE the resend is what
+// guarantees exactly one resume per cycle (a second reload, or a crash mid-resume, finds no marker
+// and sends nothing). Returns null when absent, unreadable, or for a DIFFERENT session id (a stale
+// or foreign marker in a shared cwd).
+function takeMarker(sessionDir: string, sessionId: string): CycleMarker | null {
+  const p = markerPath(sessionDir, sessionId);
+  let raw: string;
+  try {
+    raw = readFileSync(p, "utf8");
+  } catch {
+    return null; // no marker: a plain reload, nothing to resume
+  }
+  try {
+    unlinkSync(p);
+  } catch {
+    // If we cannot delete it, do NOT resume: resuming while the marker persists would loop.
+    return null;
+  }
+  try {
+    const marker = JSON.parse(raw) as CycleMarker;
+    // Guard against a foreign marker whose filename id somehow does not match its content (a manual
+    // edit, a truncated write): only resume when the recorded id is this session's.
+    if (marker.sessionId !== sessionId) return null;
+    return marker;
+  } catch {
+    return null;
+  }
+}
+
+// A QUIET copy of the lane resolution used by session_before_compact, for the cycle marker and the
+// resume prompt: resolve this terminal to its fleet lane folder, returning null on any uncertainty
+// (outside a fleet, no hc, not a fleet lane) rather than logging a default reason. Mirrors
+// summaryFromFiles' folder resolution so the resume prompt points at the same STATE.md/BRIEF/inbox.
+async function resolveLaneQuiet(
+  pi: ExtensionAPI,
+): Promise<{ fleetDir: string; lane: string; folder: string } | null> {
+  if (!inFleet()) return null;
+  const fleetDir = process.env.FLEET_DIR as string;
+  const termId = process.env.HC_TERMINAL_ID;
+  if (!termId) return null;
+
+  // The orchestrator: its folder carries HC_ADDR = its terminal id; name comes from orchestrator/NAME.
+  const orchDir = join(fleetDir, "orchestrator");
+  const orchAddr = readOr(join(orchDir, "HC_ADDR"), "").trim();
+  if (orchAddr && orchAddr === termId) {
+    const orchName = readOr(join(orchDir, "NAME"), "orchestrator").trim() || "orchestrator";
+    return { fleetDir, lane: orchName, folder: orchDir };
+  }
+
+  let lane: string;
+  try {
+    const got = await pi.exec(hcBin(), ["get", termId, "--json"], { timeout: 10000 });
+    if (got.code !== 0) return null;
+    const rec = JSON.parse(got.stdout);
+    lane = (rec.name ?? "").trim();
+    if (!lane) return null;
+  } catch {
+    return null;
+  }
+  const folder = laneFolder(fleetDir, lane);
+  if (!folder) return null;
+  return { fleetDir, lane, folder };
+}
+
 export default function (pi: ExtensionAPI) {
   // Trigger: fire ctx.compact() once per above-the-line stretch, on `agent_settled` — NOT
   // `turn_end`. turn_end fires mid tool-chain, between a turn and the next; calling ctx.compact()
@@ -356,7 +508,183 @@ export default function (pi: ExtensionAPI) {
   const resetGuard = () => {
     previousTokens = null;
   };
+
+  // The height (context tokens) at the settle that fired this cycle. agent_settled sets it before
+  // dispatching /fleet-cycle; the command handler reads it for the R70 pin and the audit lines. A
+  // closure variable, not transcript state, so it survives the dispatch but not the reload (after a
+  // reload the fresh runtime starts below the line, so it is never needed there).
+  let cycleHeight: number | null = null;
+  // Guards a cycle already in flight: agent_settled sets it true before dispatching /fleet-cycle,
+  // and the COMMAND HANDLER clears it in a finally when it is done. It must not be cleared by the
+  // sendUserMessage promise — that resolves when the command is DISPATCHED, not when the handler
+  // finishes, so a second settle during the compaction would dispatch a second /fleet-cycle and
+  // CANCEL the in-flight one (observed: a compact/cancel loop). The handler owning the flag is what
+  // makes the cycle run to completion before any re-fire.
+  let cycleInFlight = false;
+  // Set true when a cycle compacted successfully but could NOT reload because the runtime was busy
+  // (a beat/event queued during the compaction started a run; ctx.reload() would hit "Wait for the
+  // current response to finish" and return WITHOUT reloading, R78). The marker is already on disk;
+  // the next agent_settled, now idle, re-dispatches a reload-only /fleet-cycle to finish the cycle.
+  let reloadPending = false;
+
+  // The compact -> reload -> resume CYCLE. Only a command handler holds ExtensionCommandContext, so
+  // only here can we call ctx.reload(). RELOAD DECISION (Austin's ruling): compact + reload + resume
+  // on EVERY 150k crossing, by default. The one argument against is the reload cost, and it is
+  // ~0: the cached system-prompt prefix survives the reload and the compaction already rewrote the
+  // summary + kept window, so the first post-cycle turn is within measurement noise of a
+  // compact-without-reload turn (measured cacheRead 55,760 / cacheWrite 37,178 vs 55,760 / 37,512).
+  // We reload every crossing so the lane always runs the latest plugin/skill code ("nobody reloads
+  // itself"). The decision point is this handler: a reviewer who wants compact-WITHOUT-reload
+  // deletes the marker-write + reload block below and the resume on session_start, leaving the
+  // pre-check/compact/guard exactly as is.
+  // A manual `/fleet-cycle` typed below the 150k line is ALLOWED, as a deliberate escape hatch (force
+  // a compact+reload+resume now). It is safe: cycleHeight is cleared in the finally after every run,
+  // so a manual run never pins or audits at a stale height (R83); a below-the-line session with
+  // nothing to compact just takes the permanent-fail path (no reload, no marker), as any failed
+  // compaction does.
+  pi.registerCommand("fleet-cycle", {
+    description: "Compact at the 150k line, then reload the runtime and resume the lane",
+    handler: async (_args, ctx: ExtensionCommandContext) => {
+      // Own the in-flight flag: clear it (and cycleHeight) only when this handler is done. The
+      // success path returns before the finally because the reload is terminal; the finally still
+      // runs on the skip/failure/deferred paths. A reload tears down this runtime, so clearing
+      // cycleInFlight there is moot — the fresh runtime starts with its own flag false.
+      //
+      // A reload-only re-dispatch (reloadPending, from a deferred cycle) carries no fresh height; it
+      // reuses the last cycleHeight only for audit lines, and the compaction below is a no-op second
+      // time (context is already under the line) — but the pre-check / compact guard still run and,
+      // finding nothing before the keep window OR a tiny session, they do NOT re-reload. So a
+      // reload-only pass must bypass the compaction and go straight to the reload. We detect it by
+      // reloadPending being set when the handler starts.
+      const resumingReloadOnly = reloadPending;
+      reloadPending = false;
+      const atHeight = cycleHeight ?? ctx.getContextUsage()?.tokens ?? COMPACT_AT;
+      try {
+        if (resumingReloadOnly) {
+          // The compaction already landed and wrote the marker on the earlier (busy) pass; all that
+          // is left is the reload. Only reload if idle now; if still busy, defer again.
+          if (!ctx.isIdle()) {
+            reloadPending = true;
+            return;
+          }
+          const sessionDir = ctx.sessionManager.getSessionDir();
+          const sessionId = ctx.sessionManager.getSessionId();
+          if (ctx.hasUI) ctx.ui.notify("Reloading (deferred cycle)", "info");
+          await ctx.reload();
+          // Old frame. A SUCCESSFUL reload never returns here (the runtime is replaced); reaching
+          // this line means the reload was BLOCKED even though isIdle() was true just above — the
+          // lane silently stays on old code. Log one line so a stuck deferred cycle is visible after
+          // the fact (R86), then clear the marker so no later /reload consumes it (R78).
+          const line =
+            "fleet-compact: deferred reload returned without reloading (blocked while idle); lane stays on old code until the next cycle";
+          if (ctx.hasUI) ctx.ui.notify(line, "warning");
+          else console.error(line);
+          clearMarker(sessionDir, sessionId);
+          return;
+        }
+        // Pre-check before calling ctx.compact(): if a compaction could not cut anything (a giant
+        // summary is the recent bulk, so nothing precedes the keep window), SKIP the call entirely.
+        // Calling ctx.compact() in that state makes pi surface a "Nothing to compact" error and set
+        // the hc terminal to state 'error'. A skip is NOT a successful compaction: no marker, no
+        // reload, no resume. Pin previousTokens at this height so the trigger does not re-fire here.
+        // Conservative: only skips when confident nothing is compactable (nothingPrecedesKeepWindow
+        // returns false on any doubt), so a real compaction still runs and the R70 pin catches a refusal.
+        try {
+          if (nothingPrecedesKeepWindow(ctx.sessionManager.buildContextEntries())) {
+            previousTokens = atHeight;
+            const line = `fleet-compact: nothing compactable before the keep window at ${atHeight}; skipping compaction (pin)`;
+            if (ctx.hasUI) ctx.ui.notify(line, "warning");
+            else console.error(line);
+            return;
+          }
+        } catch {
+          // Could not read the branch: fall through to ctx.compact() and let the R70 pin catch a refusal.
+        }
+
+        // Run the compaction and await its outcome. On a TRANSIENT failure (a 429, an aborted
+        // compaction) reset the guard so the next over-line settle retries (R65). On a PERMANENT
+        // failure ("Nothing to compact (session too small)") do NOT reset: context is
+        // cacheRead-dominated so retrying only re-errors the lane every settle (R70); pin at this
+        // height, a later success or a drop below the line re-arms it. NEITHER failure reloads or
+        // persists the marker.
+        const outcome = await new Promise<"success" | "permanent" | "transient">((resolve) => {
+          ctx.compact({
+            onComplete: () => resolve("success"),
+            onError: (error) =>
+              resolve(isPermanentCompactFailure(error.message, false) ? "permanent" : "transient"),
+          });
+        });
+
+        if (outcome === "permanent") {
+          previousTokens = atHeight; // pin: do not retry this height (R70)
+          const line = `fleet-compact: nothing to compact at ${atHeight} (cacheRead-dominated); not retrying until success or a drop below the line`;
+          if (ctx.hasUI) ctx.ui.notify(line, "warning");
+          else console.error(line);
+          return;
+        }
+        if (outcome === "transient") {
+          resetGuard();
+          if (ctx.hasUI) ctx.ui.notify("Compaction failed; will retry on next settle", "error");
+          return;
+        }
+
+        // SUCCESS. Re-arm the guard (R66), persist the cycle marker, then reload. Code AFTER
+        // ctx.reload() runs in the OLD frame (docs § ctx.reload): treat it as terminal — the new
+        // runtime's session_start(reason: "reload") owns the resume. Right after a successful
+        // compaction context is under the line, so the reload does NOT re-trigger a compaction, and
+        // the marker (not the token height) is what gates the single resume.
+        resetGuard();
+        const sessionDir = ctx.sessionManager.getSessionDir();
+        const sessionId = ctx.sessionManager.getSessionId();
+        const lane = await resolveLaneQuiet(pi);
+        // Record which MCP namespaces this runtime carries NOW, so the new runtime waits for exactly
+        // those servers to reconnect before resuming (R85). Read before the reload, on the old frame,
+        // where every server is connected.
+        const mcpNamespaces = mcpNamespacesFromTools(pi.getAllTools().map((t) => t.name));
+        writeMarker(sessionDir, sessionId, {
+          cycledAt: new Date().toISOString(),
+          sessionId,
+          fleet: !!lane,
+          folder: lane?.folder,
+          lane: lane?.lane,
+          mcpNamespaces,
+        });
+        // Only reload when the runtime is idle. A beat/event queued DURING the compaction is flushed
+        // by compaction_end before onComplete, so a run can be in flight here; ctx.reload() would
+        // then hit "Wait for the current response to finish" and return WITHOUT reloading, leaving
+        // the marker on disk for a later unrelated /reload to consume (R78). Defer instead: the
+        // marker stays, reloadPending re-dispatches a reload-only /fleet-cycle on the next settle.
+        if (!ctx.isIdle()) {
+          reloadPending = true;
+          const line = "fleet-compact: compacted but runtime busy; deferring reload to next settle";
+          if (ctx.hasUI) ctx.ui.notify(line, "warning");
+          else console.error(line);
+          return;
+        }
+        if (ctx.hasUI) ctx.ui.notify("Compaction completed; reloading", "info");
+        await ctx.reload();
+        // Old frame after reload. On a successful reload the new runtime already consumed the marker;
+        // on a blocked reload (returned without replacing the runtime) the marker is still here —
+        // clear it so a later unrelated /reload never injects a stray resume (R78).
+        clearMarker(sessionDir, sessionId);
+        return; // terminal
+      } finally {
+        cycleInFlight = false;
+        cycleHeight = null; // R83: do not let a stale height pin/audit a later manual /fleet-cycle
+      }
+    },
+  });
+
   pi.on("agent_settled", (_event, ctx: ExtensionContext) => {
+    // A deferred reload takes priority over the crossing check: a cycle already compacted (context
+    // is under the line now) but could not reload because the runtime was busy. Re-dispatch a
+    // reload-only /fleet-cycle now that the lane has settled idle (R78). Not gated on the line — the
+    // compaction already happened; this only finishes the reload.
+    if (reloadPending && !cycleInFlight) {
+      cycleInFlight = true;
+      pi.sendUserMessage("/fleet-cycle", { expandPromptTemplates: true });
+      return;
+    }
     const currentTokens = ctx.getContextUsage()?.tokens ?? null;
     if (currentTokens === null) return;
     // No fleet gate: the trigger compacts any pi session at 150k. Only the file summary is
@@ -365,55 +693,109 @@ export default function (pi: ExtensionAPI) {
       previousTokens === undefined || previousTokens === null || previousTokens <= COMPACT_AT;
     previousTokens = currentTokens;
     if (currentTokens <= COMPACT_AT || !wasBelow) return;
-    const atHeight = currentTokens;
-    // Pre-check before calling ctx.compact(): if a compaction could not cut anything (a giant
-    // summary is the recent bulk, so nothing precedes the keep window), SKIP the call entirely.
-    // Calling ctx.compact() in that state makes pi surface a "Nothing to compact" error and set the
-    // hc terminal to state 'error'; skipping avoids the error, while the pinned previousTokens
-    // (already set to atHeight above) stops a re-fire at this height. Conservative: only skips when
-    // confident nothing is compactable (nothingPrecedesKeepWindow returns false on any doubt), so a
-    // real compaction still runs and the R70 pin catches an unexpected refusal.
-    try {
-      if (nothingPrecedesKeepWindow(ctx.sessionManager.buildContextEntries())) {
-        const line = `fleet-compact: nothing compactable before the keep window at ${atHeight}; skipping compaction (pin)`;
-        if (ctx.hasUI) ctx.ui.notify(line, "warning");
-        else console.error(line);
-        return;
-      }
-    } catch {
-      // Could not read the branch: fall through to ctx.compact() and let the R70 pin catch a refusal.
-    }
-    // Do not await. On a TRANSIENT failure (a 429, an aborted compaction) reset the guard so the
-    // next over-line settle retries (R65). On a PERMANENT failure ("Nothing to compact (session too
-    // small)") do NOT reset: that happens when context is cacheRead-dominated (a large
-    // non-compactable prompt/kept window) so getContextUsage() reads over the line but the
-    // compactable transcript is tiny; retrying only re-errors the lane every settle (R70). Leave
-    // previousTokens pinned at this height so wasBelow stays false and the trigger does not re-fire
-    // at the same height; a later successful compaction (onComplete/session_compact) or a drop below
-    // the line and climb back re-arms it. Success always re-arms (R66).
-    ctx.compact({
-      onComplete: () => {
-        resetGuard();
-        if (ctx.hasUI) ctx.ui.notify("Compaction completed", "info");
-      },
-      onError: (error) => {
-        if (isPermanentCompactFailure(error.message, false)) {
-          previousTokens = atHeight; // pin: do not retry this height (R70)
-          const line = `fleet-compact: nothing to compact at ${atHeight} (cacheRead-dominated); not retrying until success or a drop below the line`;
-          if (ctx.hasUI) ctx.ui.notify(line, "warning");
-          else console.error(line);
-          return;
-        }
-        resetGuard();
-        if (ctx.hasUI) ctx.ui.notify(`Compaction failed: ${error.message}`, "error");
-      },
-    });
+    if (cycleInFlight) return; // a /fleet-cycle is already running; do not dispatch a second
+    cycleInFlight = true;
+    cycleHeight = currentTokens;
+    // Dispatch the cycle command. Only a command handler can call ctx.reload(); agent_settled holds
+    // only ExtensionContext. Sent from agent_settled, the command runs after all settled handlers
+    // finish, while the agent is idle. expandPromptTemplates dispatches it as a COMMAND (not model
+    // input). The command handler clears cycleInFlight when it is done — NOT this call, which
+    // resolves on dispatch, long before the compaction finishes.
+    pi.sendUserMessage("/fleet-cycle", { expandPromptTemplates: true });
   });
 
   // A compaction that LANDS, however it was triggered (this extension or pi), resets the guard so a
   // second over-line crossing in the same lane fires again (R66). Symmetric with the failure path.
   pi.on("session_compact", (_event, _ctx) => {
     resetGuard();
+  });
+
+  // RESUME from the NEW runtime. After ctx.reload() the fresh extension instance gets session_start
+  // with reason "reload"; a persisted cycle marker means a compaction just ran and this lane should
+  // carry on. takeMarker reads AND deletes the marker BEFORE queuing the resume prompt, so exactly
+  // one resume fires per cycle (a reload with no marker — a human /reload, a plugin-change reload —
+  // sends nothing). A reload does not re-trigger a compaction: right after the compaction context is
+  // under the line, and the marker, not the token height, gates the resume. Only reason "reload"
+  // (not startup/new/resume/fork) carries a cycle.
+  //
+  // CRUCIAL (R79/R85): the resume prompt must NOT be sent until the new runtime's RESOURCE sections
+  // (mcp_servers, codemode) have rebound. If it is sent too early, the resume turn carries a system
+  // delta of e.g. `{codemode:null, mcp_servers:null}` (or `{mcp_servers:set, codemode:null}` —
+  // codemode rebinds LATER than mcp); the FOLLOWING turn re-sets the missing section, and Claude
+  // then sees >4 cache_control blocks ("A maximum of 4 blocks with cache_control may be provided.
+  // Found 5") and 400s the turn, losing its input (upstream pi bug:
+  // https://github.com/earendil-works/pi/issues/13035).
+  //
+  // A fixed `setTimeout(0)` is NOT enough: it is a guess at timing, and the MCP servers (hence the
+  // codemode / mcp_servers sections) rebind AFTER it fires (R85). It cannot poll ctx.getSystemPrompt()
+  // either: that string only recomputes when a prompt STARTS, so between session_start and the resume
+  // it never shows the rebind (verified live — codemode stayed absent for 8s). The live signal is
+  // pi.getAllTools(): an MCP server's tools appear in it the moment the server reconnects (verified:
+  // the server's 16 tools showed up at ~600ms). So we POLL pi.getAllTools() until every MCP namespace
+  // present before the reload (marker.mcpNamespaces) has its tools back, THEN send the resume.
+  // Bounded at RESUME_WAIT_MS: on timeout we resume ANYWAY with a logged warning, so a lane is never
+  // left un-resumed; the happy path waits for the real reconnect.
+  //
+  // Why poll and not an event: `agent_settled` never fires after a reload with no active run (the
+  // resume IS what would start one — a deadlock). `mcp_servers_change` fires only for servers an
+  // extension REGISTERS, and HANDLING it "marks the extension as the one that connects registered
+  // servers" (docs § mcp_servers_change) — a role this extension must not take on. A bounded poll of
+  // getAllTools() has no such side effect and covers mcp.json servers too. A single pending poll is
+  // kept (a second reload clears the prior loop before starting its own), preserving one resume.
+  const RESUME_WAIT_MS = 10_000;
+  const RESUME_POLL_MS = 100;
+  let pendingResumeTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleResume = (ctx: ExtensionContext, wantNamespaces: string[], prompt: string) => {
+    if (pendingResumeTimer) clearTimeout(pendingResumeTimer);
+    const deadline = Date.now() + RESUME_WAIT_MS;
+    const poll = () => {
+      pendingResumeTimer = null;
+      let ready = true;
+      try {
+        const have = new Set(mcpNamespacesFromTools(pi.getAllTools().map((t) => t.name)));
+        ready = wantNamespaces.every((ns) => have.has(ns));
+      } catch {
+        // Cannot read the tools: do not spin on it; resume now rather than risk never resuming.
+        ready = true;
+      }
+      if (!ready && Date.now() < deadline) {
+        pendingResumeTimer = setTimeout(poll, RESUME_POLL_MS);
+        return;
+      }
+      if (!ready) {
+        const line = `fleet-compact: MCP servers ${wantNamespaces.join(",")} did not reconnect within ${RESUME_WAIT_MS}ms; resuming anyway`;
+        if (ctx.hasUI) ctx.ui.notify(line, "warning");
+        else console.error(line);
+      }
+      pi.sendUserMessage(prompt);
+    };
+    // First check on a macrotask so session_start returns before we poll.
+    pendingResumeTimer = setTimeout(poll, 0);
+  };
+  pi.on("session_start", (event, ctx) => {
+    if (event.reason !== "reload") return;
+    const marker = takeMarker(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId());
+    if (!marker) return; // a plain reload, nothing to resume
+    const wantNamespaces = marker.mcpNamespaces ?? [];
+    if (marker.fleet && marker.folder) {
+      // In a fleet: point at the real living-state paths, mirroring how summaryFromFiles resolves
+      // the lane folder, so the lane re-grounds from disk and carries on.
+      const folder = marker.folder;
+      scheduleResume(
+        ctx,
+        wantNamespaces,
+        [
+          "You just compacted and reloaded (the fleet-compact cycle). Re-read your living state and",
+          "carry on where you left off — do not restart your task:",
+          `- STATE.md: ${join(folder, "STATE.md")}`,
+          `- your BRIEF task queue: ${join(folder, "BRIEF.md")}`,
+          `- your inbox: ${join(folder, "inbox")}`,
+        ].join("\n"),
+      );
+    } else {
+      // Outside a fleet: a short nudge, nothing else.
+      scheduleResume(ctx, wantNamespaces, "You just compacted and reloaded. Continue where you left off.");
+    }
   });
 
   // A TRANSIENT compaction failure (a 429, an aborted compaction) resets the guard, so a live lane

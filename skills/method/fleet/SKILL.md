@@ -99,10 +99,10 @@ hourly DIGEST sent only on change.
 As tabs of the project's parent space (SPAWN.md § Utility workers), start the **runner worker**
 only when the pack's `stage:` is `shared-machine` (5-minute beat for its cap poll; sole git actor
 in the main checkout) and always the **sweep worker** (30-minute beat: CONTEXT-METER over every child, plan usage via `plan-usage.sh` (RED at 90%), blocked
-agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges), running the lane model, or the core pack's Worker model when named, or `sweep_model:` when named (precedence `sweep_model:` > Worker model > lane model). pi compacts each child on its
-own at 150k; the sweep just measures. When a child is past 200k (`context-of.sh` over 200000),
-pi's compaction failed to fire or land: the sweep reports it as BLOCKED to the user, never a
-handoff (CONTEXT-METER § At the line).
+agents → BLOCKED-PROMPT, over-cap tokens, `INBOX <n>` nudges), running the lane model, or the core pack's Worker model when named, or `sweep_model:` when named (precedence `sweep_model:` > Worker model > lane model). The `fleet-compact`
+extension compacts, reloads and resumes each child on its own at 150k; the sweep just measures. When
+a child is past 200k (`context-of.sh` over 200000), that cycle failed to fire or land: the sweep
+reports it as BLOCKED to the user, never a handoff (CONTEXT-METER § At the line).
 Add any utility worker the pack's `comms` or stage skills name. All utility workers except the runner are briefed as readers.
 
 ## 4a. Permanent lanes
@@ -179,13 +179,20 @@ Batch per recipient. Routing tables come from the pack's `comms` skill. Read bac
 
 ## 9. Police context
 
-Every dispatcher and utility worker per CONTEXT-METER, on each of their events. pi compacts the
-orchestrator and every lane on its own at 150k, like any lane (via the `fleet-compact` extension,
-which fires `ctx.compact()` on `agent_settled` once context crosses 150000), and finishes
-before 200k; no lane or orchestrator hands off for context. A lane the sweep reads past 200k is a
-failed compaction it reports as BLOCKED to the user, never a handoff (CONTEXT-METER § At the
-line). Measurement of **other lanes** is the sweep worker's job; the orchestrator still measures
-itself (`context-of.sh` on its own id, or the pane footer) and is compacted in place the same way.
+Every dispatcher and utility worker per CONTEXT-METER, on each of their events. The `fleet-compact`
+extension compacts, reloads and resumes the orchestrator and every lane on its own at 150k (on
+`agent_settled` once context crosses 150000 it dispatches its own `/fleet-cycle`: compact, then
+`ctx.reload()`, then a resume prompt), and finishes before 200k; no lane or orchestrator hands off
+for context. A lane the sweep reads past 200k is a failed cycle it reports as BLOCKED to the user,
+never a handoff (CONTEXT-METER § At the line). Measurement of **other lanes** is the sweep worker's
+job; the orchestrator still measures itself (`context-of.sh` on its own id, or the pane footer) and
+is cycled in place the same way.
+
+The cycle is the extension's own: **nobody sends `/reload` to a lane for a compaction-code change.**
+After a change to the `fleet-compact` plugin (or any skill) lands and installs, the next 150k
+crossing reloads the lane and it picks up the new code by itself — nobody reloads itself, and the
+orchestrator never reloads a lane to apply a plugin change. A human `/reload` is only ever a manual
+act outside the cycle.
 Orchestrator succession is a separate, user-named act (§ 9b), never a context handoff.
 
 ## 9a. Judge the router
@@ -196,8 +203,8 @@ When the lane model is a router or an auto-picking alias, on a few heartbeats ha
 
 This is the **only** succession path, and it runs **only when the user names** this terminal the
 successor (§ 1) — process death, a model switch he wants, his choice. There is no automatic
-context-handoff path: pi compacts the orchestrator in place at 150k like any lane, so succession
-is always a user act, never triggered by context. Do every step by hand (the old respawn script
+context-handoff path: the `fleet-compact` extension compacts, reloads and resumes the orchestrator
+in place at 150k like any lane, so succession is always a user act, never triggered by context. Do every step by hand (the old respawn script
 is gone); the roster is not handed over until the sidebar is right too.
 
 1. Log the grant first: append to `orchestrator/log.md` the user's words, the time, the old
