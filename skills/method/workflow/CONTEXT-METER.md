@@ -98,8 +98,8 @@ code, so "the next crossing picks up the new code" holds only when the reload ac
 **A hand cycle compacts only a lane over the line, and uses `/fleet-cycle`, never a raw
 `/compact`.** A lane is over the line when `context-of.sh` reads at or above 150k. Every other
 lane gets reload + resume only, never a compaction. `/fleet-cycle` handles a nothing-to-compact
-lane cleanly (the R70 pin, no error loop); a raw `/compact` surfaces pi's "Nothing to compact
-(session too small)" as an hc `error` (the 2026-12 incident, #41). That is a failed command, not a
+lane cleanly (the R70 pin, without an error loop); a raw `/compact` surfaces pi's "Nothing to
+compact (session too small)" as an hc `error` (the 2026-12 incident, #41). That is a failed command, not a
 lane fault: a one-line nudge recovers the lane (t121 did).
 
 **`/reload` has one exception to "nobody reloads a lane in the normal course": the one-time
