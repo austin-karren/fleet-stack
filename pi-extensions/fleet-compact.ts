@@ -354,28 +354,47 @@ function summaryResult(
 // folder, so the resume prompt can point at the real STATE.md / BRIEF / inbox paths.
 interface CycleMarker {
   cycledAt: string;
+  sessionId: string;
   fleet: boolean;
   folder?: string;
   lane?: string;
 }
 
-function markerPath(sessionDir: string): string {
-  return join(sessionDir, ".fleet-cycle-marker.json");
+// The marker is keyed to the SESSION id, not just the session DIR: getSessionDir() is the cwd slug,
+// so two sessions in one cwd (a `--session` resume, a slug collision) would share one
+// `.fleet-cycle-marker.json` and one session's reload could take another's resume or a stale one
+// (R80). `.fleet-cycle-<sessionId>.json` is per session, and takeMarker re-checks the id inside.
+function markerPath(sessionDir: string, sessionId: string): string {
+  return join(sessionDir, `.fleet-cycle-${sessionId}.json`);
 }
 
-function writeMarker(sessionDir: string, marker: CycleMarker): void {
+function writeMarker(sessionDir: string, sessionId: string, marker: CycleMarker): void {
   try {
-    writeFileSync(markerPath(sessionDir), JSON.stringify(marker));
+    writeFileSync(markerPath(sessionDir, sessionId), JSON.stringify(marker));
   } catch {
     // A failed marker write only means no resume after the reload; it must not throw.
   }
 }
 
+// Remove a marker if it is still on disk. Used after `await ctx.reload()`: on a SUCCESSFUL reload
+// the new runtime's session_start already consumed (deleted) it, so this is a no-op; on a BLOCKED
+// reload (the reload returned into the old frame without replacing it) the marker is still there and
+// this clears it, so a later unrelated /reload never consumes a stale marker and injects a stray
+// resume (R78). A failed unlink must not throw.
+function clearMarker(sessionDir: string, sessionId: string): void {
+  try {
+    unlinkSync(markerPath(sessionDir, sessionId));
+  } catch {
+    /* already gone, or unwritable: nothing to clear */
+  }
+}
+
 // Read AND delete in one step: the marker gates resume, and clearing it BEFORE the resend is what
 // guarantees exactly one resume per cycle (a second reload, or a crash mid-resume, finds no marker
-// and sends nothing). Returns null when absent or unreadable.
-function takeMarker(sessionDir: string): CycleMarker | null {
-  const p = markerPath(sessionDir);
+// and sends nothing). Returns null when absent, unreadable, or for a DIFFERENT session id (a stale
+// or foreign marker in a shared cwd).
+function takeMarker(sessionDir: string, sessionId: string): CycleMarker | null {
+  const p = markerPath(sessionDir, sessionId);
   let raw: string;
   try {
     raw = readFileSync(p, "utf8");
@@ -389,7 +408,11 @@ function takeMarker(sessionDir: string): CycleMarker | null {
     return null;
   }
   try {
-    return JSON.parse(raw) as CycleMarker;
+    const marker = JSON.parse(raw) as CycleMarker;
+    // Guard against a foreign marker whose filename id somehow does not match its content (a manual
+    // edit, a truncated write): only resume when the recorded id is this session's.
+    if (marker.sessionId !== sessionId) return null;
+    return marker;
   } catch {
     return null;
   }
@@ -473,23 +496,59 @@ export default function (pi: ExtensionAPI) {
   // CANCEL the in-flight one (observed: a compact/cancel loop). The handler owning the flag is what
   // makes the cycle run to completion before any re-fire.
   let cycleInFlight = false;
+  // Set true when a cycle compacted successfully but could NOT reload because the runtime was busy
+  // (a beat/event queued during the compaction started a run; ctx.reload() would hit "Wait for the
+  // current response to finish" and return WITHOUT reloading, R78). The marker is already on disk;
+  // the next agent_settled, now idle, re-dispatches a reload-only /fleet-cycle to finish the cycle.
+  let reloadPending = false;
 
   // The compact -> reload -> resume CYCLE. Only a command handler holds ExtensionCommandContext, so
   // only here can we call ctx.reload(). RELOAD DECISION (Austin's ruling): compact + reload + resume
-  // on EVERY 150k crossing, by default. The one argument against is the reload cost (~26k: the
-  // system prompt + skills are re-sent on the fresh runtime); we accept it so the lane always runs
-  // on the latest plugin/skill code after a crossing ("nobody reloads itself"). The decision point
-  // is this handler: a reviewer who wants compact-WITHOUT-reload deletes the marker-write + reload
-  // block below and the resume on session_start, leaving the pre-check/compact/guard exactly as is.
+  // on EVERY 150k crossing, by default. The one argument against is the reload cost, and it is
+  // ~0: the cached system-prompt prefix survives the reload and the compaction already rewrote the
+  // summary + kept window, so the first post-cycle turn is within measurement noise of a
+  // compact-without-reload turn (measured cacheRead 55,760 / cacheWrite 37,178 vs 55,760 / 37,512).
+  // We reload every crossing so the lane always runs the latest plugin/skill code ("nobody reloads
+  // itself"). The decision point is this handler: a reviewer who wants compact-WITHOUT-reload
+  // deletes the marker-write + reload block below and the resume on session_start, leaving the
+  // pre-check/compact/guard exactly as is.
+  // A manual `/fleet-cycle` typed below the 150k line is ALLOWED, as a deliberate escape hatch (force
+  // a compact+reload+resume now). It is safe: cycleHeight is cleared in the finally after every run,
+  // so a manual run never pins or audits at a stale height (R83); a below-the-line session with
+  // nothing to compact just takes the permanent-fail path (no reload, no marker), as any failed
+  // compaction does.
   pi.registerCommand("fleet-cycle", {
     description: "Compact at the 150k line, then reload the runtime and resume the lane",
     handler: async (_args, ctx: ExtensionCommandContext) => {
-      // Own the in-flight flag: clear it only when this handler is done (success path returns before
-      // the finally because the reload is terminal; the finally still runs on the skip/failure
-      // paths). A reload tears down this runtime, so clearing cycleInFlight there is moot — the
-      // fresh runtime starts with its own flag false.
+      // Own the in-flight flag: clear it (and cycleHeight) only when this handler is done. The
+      // success path returns before the finally because the reload is terminal; the finally still
+      // runs on the skip/failure/deferred paths. A reload tears down this runtime, so clearing
+      // cycleInFlight there is moot — the fresh runtime starts with its own flag false.
+      //
+      // A reload-only re-dispatch (reloadPending, from a deferred cycle) carries no fresh height; it
+      // reuses the last cycleHeight only for audit lines, and the compaction below is a no-op second
+      // time (context is already under the line) — but the pre-check / compact guard still run and,
+      // finding nothing before the keep window OR a tiny session, they do NOT re-reload. So a
+      // reload-only pass must bypass the compaction and go straight to the reload. We detect it by
+      // reloadPending being set when the handler starts.
+      const resumingReloadOnly = reloadPending;
+      reloadPending = false;
       const atHeight = cycleHeight ?? ctx.getContextUsage()?.tokens ?? COMPACT_AT;
       try {
+        if (resumingReloadOnly) {
+          // The compaction already landed and wrote the marker on the earlier (busy) pass; all that
+          // is left is the reload. Only reload if idle now; if still busy, defer again.
+          if (!ctx.isIdle()) {
+            reloadPending = true;
+            return;
+          }
+          const sessionDir = ctx.sessionManager.getSessionDir();
+          const sessionId = ctx.sessionManager.getSessionId();
+          if (ctx.hasUI) ctx.ui.notify("Reloading (deferred cycle)", "info");
+          await ctx.reload();
+          clearMarker(sessionDir, sessionId); // old frame: a blocked reload leaves no stale marker
+          return;
+        }
         // Pre-check before calling ctx.compact(): if a compaction could not cut anything (a giant
         // summary is the recent bulk, so nothing precedes the keep window), SKIP the call entirely.
         // Calling ctx.compact() in that state makes pi surface a "Nothing to compact" error and set
@@ -543,23 +602,51 @@ export default function (pi: ExtensionAPI) {
         // the marker (not the token height) is what gates the single resume.
         resetGuard();
         const sessionDir = ctx.sessionManager.getSessionDir();
+        const sessionId = ctx.sessionManager.getSessionId();
         const lane = await resolveLaneQuiet(pi);
-        writeMarker(sessionDir, {
+        writeMarker(sessionDir, sessionId, {
           cycledAt: new Date().toISOString(),
+          sessionId,
           fleet: !!lane,
           folder: lane?.folder,
           lane: lane?.lane,
         });
+        // Only reload when the runtime is idle. A beat/event queued DURING the compaction is flushed
+        // by compaction_end before onComplete, so a run can be in flight here; ctx.reload() would
+        // then hit "Wait for the current response to finish" and return WITHOUT reloading, leaving
+        // the marker on disk for a later unrelated /reload to consume (R78). Defer instead: the
+        // marker stays, reloadPending re-dispatches a reload-only /fleet-cycle on the next settle.
+        if (!ctx.isIdle()) {
+          reloadPending = true;
+          const line = "fleet-compact: compacted but runtime busy; deferring reload to next settle";
+          if (ctx.hasUI) ctx.ui.notify(line, "warning");
+          else console.error(line);
+          return;
+        }
         if (ctx.hasUI) ctx.ui.notify("Compaction completed; reloading", "info");
         await ctx.reload();
-        return; // old frame after reload: terminal
+        // Old frame after reload. On a successful reload the new runtime already consumed the marker;
+        // on a blocked reload (returned without replacing the runtime) the marker is still here —
+        // clear it so a later unrelated /reload never injects a stray resume (R78).
+        clearMarker(sessionDir, sessionId);
+        return; // terminal
       } finally {
         cycleInFlight = false;
+        cycleHeight = null; // R83: do not let a stale height pin/audit a later manual /fleet-cycle
       }
     },
   });
 
   pi.on("agent_settled", (_event, ctx: ExtensionContext) => {
+    // A deferred reload takes priority over the crossing check: a cycle already compacted (context
+    // is under the line now) but could not reload because the runtime was busy. Re-dispatch a
+    // reload-only /fleet-cycle now that the lane has settled idle (R78). Not gated on the line — the
+    // compaction already happened; this only finishes the reload.
+    if (reloadPending && !cycleInFlight) {
+      cycleInFlight = true;
+      pi.sendUserMessage("/fleet-cycle", { expandPromptTemplates: true });
+      return;
+    }
     const currentTokens = ctx.getContextUsage()?.tokens ?? null;
     if (currentTokens === null) return;
     // No fleet gate: the trigger compacts any pi session at 150k. Only the file summary is
@@ -587,30 +674,57 @@ export default function (pi: ExtensionAPI) {
 
   // RESUME from the NEW runtime. After ctx.reload() the fresh extension instance gets session_start
   // with reason "reload"; a persisted cycle marker means a compaction just ran and this lane should
-  // carry on. takeMarker reads AND deletes the marker BEFORE sending the resume prompt, so exactly
+  // carry on. takeMarker reads AND deletes the marker BEFORE queuing the resume prompt, so exactly
   // one resume fires per cycle (a reload with no marker — a human /reload, a plugin-change reload —
   // sends nothing). A reload does not re-trigger a compaction: right after the compaction context is
   // under the line, and the marker, not the token height, gates the resume. Only reason "reload"
   // (not startup/new/resume/fork) carries a cycle.
+  //
+  // CRUCIAL (R79): the resume prompt must NOT be sent synchronously from session_start. At that
+  // point the runtime's resources (MCP servers, codemode) have not rebound yet, so a turn started
+  // here carries a system delta of `{codemode:null, mcp_servers:null}`; the FOLLOWING turn re-sets
+  // them, which makes Claude see >4 cache_control blocks ("A maximum of 4 blocks with cache_control
+  // may be provided. Found 5") and 400 the turn, losing its input. We therefore DEFER the resume to
+  // a macrotask (setTimeout) so it is sent AFTER session_start, resources_discover and the runtime's
+  // resource rebind have run, by which point the codemode/mcp system sections are present and no
+  // later turn adds a 5th cache_control block.
+  //
+  // Why a timer and not an event: `agent_settled` never fires after a reload with no active run (the
+  // resume IS what would start one — a deadlock), so it cannot carry the resume. `mcp_servers_change`
+  // DOES fire after servers connect, but HANDLING it "marks the extension as the one that connects
+  // registered servers" (docs § mcp_servers_change) — a side effect this extension must not take on.
+  // A macrotask after session_start is the smallest safe hook. The delay is 0: the rebind runs in
+  // the reload flow, which completes before a macrotask scheduled from session_start executes; the
+  // live proof confirms the post-resume turn carries no sections delta. A pendingResumeTimer guards
+  // against a second reload clobbering an unsent resume (clear the old timer, keep one pending).
+  let pendingResumeTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleResume = (prompt: string) => {
+    if (pendingResumeTimer) clearTimeout(pendingResumeTimer);
+    pendingResumeTimer = setTimeout(() => {
+      pendingResumeTimer = null;
+      pi.sendUserMessage(prompt);
+    }, 0);
+  };
   pi.on("session_start", (event, ctx) => {
     if (event.reason !== "reload") return;
-    const marker = takeMarker(ctx.sessionManager.getSessionDir());
+    const marker = takeMarker(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId());
     if (!marker) return; // a plain reload, nothing to resume
     if (marker.fleet && marker.folder) {
       // In a fleet: point at the real living-state paths, mirroring how summaryFromFiles resolves
       // the lane folder, so the lane re-grounds from disk and carries on.
       const folder = marker.folder;
-      const prompt = [
-        "You just compacted and reloaded (the fleet-compact cycle). Re-read your living state and",
-        "carry on where you left off — do not restart your task:",
-        `- STATE.md: ${join(folder, "STATE.md")}`,
-        `- your BRIEF task queue: ${join(folder, "BRIEF.md")}`,
-        `- your inbox: ${join(folder, "inbox")}`,
-      ].join("\n");
-      pi.sendUserMessage(prompt);
+      scheduleResume(
+        [
+          "You just compacted and reloaded (the fleet-compact cycle). Re-read your living state and",
+          "carry on where you left off — do not restart your task:",
+          `- STATE.md: ${join(folder, "STATE.md")}`,
+          `- your BRIEF task queue: ${join(folder, "BRIEF.md")}`,
+          `- your inbox: ${join(folder, "inbox")}`,
+        ].join("\n"),
+      );
     } else {
       // Outside a fleet: a short nudge, nothing else.
-      pi.sendUserMessage("You just compacted and reloaded. Continue where you left off.");
+      scheduleResume("You just compacted and reloaded. Continue where you left off.");
     }
   });
 
