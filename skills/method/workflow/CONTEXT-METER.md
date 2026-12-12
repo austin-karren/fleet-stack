@@ -95,13 +95,17 @@ marker** in the session dir — not from the fact that the command was dispatche
 landed but did not reload (a busy runtime deferring, a blocked reload) leaves the lane on its old
 code, so "the next crossing picks up the new code" holds only when the reload actually happened.
 
-**A hand cycle uses `/fleet-cycle`, never a raw `/compact`.** When an orchestrator cycles a lane by
-hand, send `/fleet-cycle`: it skips a session too small to compact, while a raw `/compact` does not
-and pi answers "Nothing to compact (session too small)", which leaves the lane in hc state `error`
-(the 2026-12 incident, #41). Only cycle a lane that is at or near the line, or that needs the
-reload. A lane that only needs new plugin code gets `/reload` alone, with no compaction. A "Nothing
-to compact" after a hand `/compact` is a failed command, not a lane fault: a one-line nudge recovers
-the lane (t121 did).
+**A hand cycle compacts only a lane over the line, and uses `/fleet-cycle`, never a raw
+`/compact`.** A lane is over the line when `context-of.sh` reads at or above `compact_at`
+(150k); a lane over the line always has something to compact. Every other lane gets reload +
+resume only, never a compaction. A raw `/compact` to a too-small lane makes pi answer "Nothing to
+compact (session too small)", which leaves the lane in hc state `error` (the 2026-12 incident,
+#41). That is a failed command, not a lane fault: a one-line nudge recovers the lane (t121 did).
+
+**`/reload` has one exception: the one-time post-merge cycle.** Sessions that predate a plugin
+merge cannot yet reload themselves to the new code, so a human sends `/reload` once to them. That
+hand cycle never sends `/compact` below the line. Outside that one-off, nobody sends `/reload` to a
+lane.
 
 What the fleet still watches:
 
