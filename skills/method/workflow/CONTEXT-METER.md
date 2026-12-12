@@ -87,6 +87,14 @@ The `fleet-compact` extension makes that compaction summary come from the lane's
 transcript, so what survives is the method's written record (`orchestrator/STATE.md`, the lane's
 own STATE.md and judgement sections), not an iterative summary of a summary.
 
+**Verify the cycle ran; never trust the dispatched command.** `/fleet-cycle` is a command the
+extension *sends* itself, and a sent command is a request, not a result. When the sweep (or anyone)
+checks whether a lane cycled, confirm it from the session file — a `CompactionEntry`, **a new
+runtime** (a fresh `session_start` with `reason: reload`), and **no leftover `.fleet-cycle-*.json`
+marker** in the session dir — not from the fact that the command was dispatched. A compaction that
+landed but did not reload (a busy runtime deferring, a blocked reload) leaves the lane on its old
+code, so "the next crossing picks up the new code" holds only when the reload actually happened.
+
 What the fleet still watches:
 
 - **A lane past 200k is a failed compaction.** If the sweep reads a lane over 200k, the
