@@ -571,7 +571,15 @@ export default function (pi: ExtensionAPI) {
           const sessionId = ctx.sessionManager.getSessionId();
           if (ctx.hasUI) ctx.ui.notify("Reloading (deferred cycle)", "info");
           await ctx.reload();
-          clearMarker(sessionDir, sessionId); // old frame: a blocked reload leaves no stale marker
+          // Old frame. A SUCCESSFUL reload never returns here (the runtime is replaced); reaching
+          // this line means the reload was BLOCKED even though isIdle() was true just above — the
+          // lane silently stays on old code. Log one line so a stuck deferred cycle is visible after
+          // the fact (R86), then clear the marker so no later /reload consumes it (R78).
+          const line =
+            "fleet-compact: deferred reload returned without reloading (blocked while idle); lane stays on old code until the next cycle";
+          if (ctx.hasUI) ctx.ui.notify(line, "warning");
+          else console.error(line);
+          clearMarker(sessionDir, sessionId);
           return;
         }
         // Pre-check before calling ctx.compact(): if a compaction could not cut anything (a giant
